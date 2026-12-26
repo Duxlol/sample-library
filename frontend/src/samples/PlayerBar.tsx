@@ -49,7 +49,7 @@ export function PlayerBar({
     >
       <PlayButton sample={sample} player={player} className="size-14" />
       <div className="min-w-0 flex-2 text-sm text-soft">
-        <h2 className="truncate text-xl font-bold text-ink" title={sample.filepath}>
+        <h2 className="truncate text-xl font-bold text-ink" title={sample.filepath ?? undefined}>
           {sample.filename}
         </h2>
         <p className="truncate">
@@ -99,7 +99,7 @@ export function PlayerBar({
           className="flex h-14 shrink-0 cursor-grab items-center rounded-xl px-5 font-bold text-window"
           style={{ backgroundColor: color }}
         >
-          Drag into FL Studio
+          Drag into your project
         </div>
       )}
     </footer>

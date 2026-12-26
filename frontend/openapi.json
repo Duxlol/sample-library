@@ -199,6 +199,18 @@
             "description": "Only show sounds whose file was gone at the last import."
           },
           {
+            "name": "on_this_computer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Leave out sounds of the shared library that are only online.",
+              "default": false,
+              "title": "On This Computer"
+            },
+            "description": "Leave out sounds of the shared library that are only online."
+          },
+          {
             "name": "collection",
             "in": "query",
             "required": false,
@@ -491,6 +503,18 @@
             "description": "Only show sounds whose file was gone at the last import."
           },
           {
+            "name": "on_this_computer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Leave out sounds of the shared library that are only online.",
+              "default": false,
+              "title": "On This Computer"
+            },
+            "description": "Leave out sounds of the shared library that are only online."
+          },
+          {
             "name": "collection",
             "in": "query",
             "required": false,
@@ -758,6 +782,18 @@
               "title": "Missing"
             },
             "description": "Only show sounds whose file was gone at the last import."
+          },
+          {
+            "name": "on_this_computer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Leave out sounds of the shared library that are only online.",
+              "default": false,
+              "title": "On This Computer"
+            },
+            "description": "Leave out sounds of the shared library that are only online."
           },
           {
             "name": "collection",
@@ -1031,6 +1067,18 @@
               "title": "Missing"
             },
             "description": "Only show sounds whose file was gone at the last import."
+          },
+          {
+            "name": "on_this_computer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Leave out sounds of the shared library that are only online.",
+              "default": false,
+              "title": "On This Computer"
+            },
+            "description": "Leave out sounds of the shared library that are only online."
           },
           {
             "name": "collection",
@@ -1343,6 +1391,18 @@
               "title": "Missing"
             },
             "description": "Only show sounds whose file was gone at the last import."
+          },
+          {
+            "name": "on_this_computer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Leave out sounds of the shared library that are only online.",
+              "default": false,
+              "title": "On This Computer"
+            },
+            "description": "Leave out sounds of the shared library that are only online."
           },
           {
             "name": "collection",
@@ -2928,7 +2988,14 @@
             "title": "Filename"
           },
           "filepath": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Filepath"
           },
           "duration_ms": {
@@ -2938,6 +3005,10 @@
           "is_missing": {
             "type": "boolean",
             "title": "Is Missing"
+          },
+          "is_online": {
+            "type": "boolean",
+            "title": "Is Online"
           },
           "analysis_status": {
             "type": "string",
@@ -3036,6 +3107,7 @@
           "filepath",
           "duration_ms",
           "is_missing",
+          "is_online",
           "analysis_status",
           "category",
           "sub_category",
@@ -3061,7 +3133,14 @@
             "title": "Filename"
           },
           "filepath": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Filepath"
           },
           "duration_ms": {
@@ -3071,6 +3150,10 @@
           "is_missing": {
             "type": "boolean",
             "title": "Is Missing"
+          },
+          "is_online": {
+            "type": "boolean",
+            "title": "Is Online"
           },
           "analysis_status": {
             "type": "string",
@@ -3190,6 +3273,7 @@
           "filepath",
           "duration_ms",
           "is_missing",
+          "is_online",
           "analysis_status",
           "category",
           "sub_category",

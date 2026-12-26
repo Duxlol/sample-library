@@ -690,11 +690,13 @@ export interface components {
             /** Filename */
             filename: string;
             /** Filepath */
-            filepath: string;
+            filepath: string | null;
             /** Duration Ms */
             duration_ms: number;
             /** Is Missing */
             is_missing: boolean;
+            /** Is Online */
+            is_online: boolean;
             /**
              * Analysis Status
              * @enum {string}
@@ -731,11 +733,13 @@ export interface components {
             /** Filename */
             filename: string;
             /** Filepath */
-            filepath: string;
+            filepath: string | null;
             /** Duration Ms */
             duration_ms: number;
             /** Is Missing */
             is_missing: boolean;
+            /** Is Online */
+            is_online: boolean;
             /**
              * Analysis Status
              * @enum {string}
@@ -850,6 +854,8 @@ export interface operations {
                 favorite?: boolean;
                 /** @description Only show sounds whose file was gone at the last import. */
                 missing?: boolean;
+                /** @description Leave out sounds of the shared library that are only online. */
+                on_this_computer?: boolean;
                 /** @description The id of a collection. */
                 collection?: number | null;
                 /** @description Only show sounds that were dragged out of the app. */
@@ -908,6 +914,8 @@ export interface operations {
                 favorite?: boolean;
                 /** @description Only show sounds whose file was gone at the last import. */
                 missing?: boolean;
+                /** @description Leave out sounds of the shared library that are only online. */
+                on_this_computer?: boolean;
                 /** @description The id of a collection. */
                 collection?: number | null;
                 /** @description Only show sounds that were dragged out of the app. */
@@ -964,6 +972,8 @@ export interface operations {
                 favorite?: boolean;
                 /** @description Only show sounds whose file was gone at the last import. */
                 missing?: boolean;
+                /** @description Leave out sounds of the shared library that are only online. */
+                on_this_computer?: boolean;
                 /** @description The id of a collection. */
                 collection?: number | null;
                 /** @description Only show sounds that were dragged out of the app. */
@@ -1020,6 +1030,8 @@ export interface operations {
                 favorite?: boolean;
                 /** @description Only show sounds whose file was gone at the last import. */
                 missing?: boolean;
+                /** @description Leave out sounds of the shared library that are only online. */
+                on_this_computer?: boolean;
                 /** @description The id of a collection. */
                 collection?: number | null;
                 /** @description Only show sounds that were dragged out of the app. */
@@ -1079,6 +1091,8 @@ export interface operations {
                 favorite?: boolean;
                 /** @description Only show sounds whose file was gone at the last import. */
                 missing?: boolean;
+                /** @description Leave out sounds of the shared library that are only online. */
+                on_this_computer?: boolean;
                 /** @description The id of a collection. */
                 collection?: number | null;
                 /** @description Only show sounds that were dragged out of the app. */

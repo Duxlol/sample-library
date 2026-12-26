@@ -20,7 +20,7 @@ export function SmallWindowButton() {
   return (
     <div className="text-sm">
       <button
-        title="A small window that stays on top of FL Studio"
+        title="A small window that stays on top of other programs"
         onClick={() => {
           setError(null);
           invoke("show_small_window").catch((reason: unknown) => {

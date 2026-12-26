@@ -1,3 +1,5 @@
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { audioUrl, type Sample } from "../api/client";
 import { type Playback, usePlayback } from "./usePlayback";
@@ -103,6 +105,17 @@ export function usePlayer(projectBpm: number | null): Player {
   }, [playback]);
 
   useEffect(() => stop, [stop]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    // A hidden window would go on playing, out of reach of the keyboard.
+    const listening = getCurrentWindow().listen("hidden", stop);
+    return () => {
+      void listening.then((stopListening) => {
+        stopListening();
+      });
+    };
+  }, [stop]);
 
   return { play, stop, progress, playing, failed };
 }

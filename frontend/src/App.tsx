@@ -20,6 +20,7 @@ import { KindList } from "./samples/KindList";
 import { NoMatches } from "./samples/NoMatches";
 import { PlacePicker } from "./samples/PlacePicker";
 import { SampleList } from "./samples/SampleList";
+import { SimilarTo } from "./samples/SimilarTo";
 import { SearchBox } from "./samples/SearchBox";
 import { useCounts } from "./samples/useCounts";
 import { useFilters } from "./samples/useFilters";
@@ -66,17 +67,23 @@ interface LibraryProps extends Omit<ReturnType<typeof useImports>, "refresh"> {
 }
 
 function Library({ imports, running, error, problem, run, started }: LibraryProps) {
-  const { filters, settled, change, setFilters, changeProject } = useFilters();
+  const { filters, settled, change, findSimilar, setFilters, changeProject } = useFilters();
   const query = toQuery(settled);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [updateChecks, setUpdateChecks] = useState(0);
 
-  const tagging = useAnalysis(running);
+  // Changes when the backend found sounds by itself, or found that some are gone.
+  const found = imports
+    .filter(({ status }) => status !== "running")
+    .map(({ files_total, files_added }) => `${String(files_total)}+${String(files_added)}`)
+    .join();
+  const tagging = useAnalysis(running, found);
   const [removed, setRemoved] = useState(0);
   const [changes, setChanges] = useState(0);
   const hasNewSounds = imports.some((item) => item.status === "running" && item.files_added > 0);
   const libraryVersion = [started, running, hasNewSounds, removed].join("/");
-  const analyzed = tagging.analysis?.analyzed ?? 0;
+  // With this, the list keeps its place. A new libraryVersion starts it again.
+  const soundsVersion = `${found}/${String(tagging.analysis?.analyzed ?? 0)}`;
   // The sidebar shows what every kind would give, so the picked kind is left out.
   const { counts, tags } = useCounts(
     toQuery({
@@ -86,10 +93,10 @@ function Library({ imports, running, error, problem, run, started }: LibraryProp
       similar: null,
       search: settled.description ? "" : settled.search,
     }),
-    `${libraryVersion}/${String(analyzed)}/${String(changes)}`,
+    `${libraryVersion}/${soundsVersion}/${String(changes)}`,
   );
 
-  const missing = useMissingCount(libraryVersion);
+  const missing = useMissingCount(`${libraryVersion}/${found}`);
   const collected = useCollections(libraryVersion);
   const { place } = filters;
   const collection =
@@ -102,7 +109,7 @@ function Library({ imports, running, error, problem, run, started }: LibraryProp
 
   const failed = imports.reduce((sum, { files_failed }) => sum + files_failed, 0);
   const sidebar = (
-    <aside className="flex w-56 shrink-0 flex-col bg-sidebar px-2.5 pb-3.5">
+    <aside className="flex w-60 shrink-0 flex-col bg-sidebar px-2.5 pb-3.5">
       <AppName />
       <KindList
         counts={counts}
@@ -202,19 +209,12 @@ function Library({ imports, running, error, problem, run, started }: LibraryProp
             }}
           />
           {filters.similar && (
-            <p className="flex items-center gap-2 text-soft">
-              <span className="min-w-0 truncate">
-                Sounds like <strong className="text-ink">{filters.similar.filename}</strong>
-              </span>
-              <button
-                onClick={() => {
-                  change({ similar: null });
-                }}
-                className="h-8 shrink-0 rounded-lg bg-raised px-3 text-ink hover:bg-selected"
-              >
-                Back to the list
-              </button>
-            </p>
+            <SimilarTo
+              filename={filters.similar.filename}
+              onLeave={() => {
+                change({ similar: null });
+              }}
+            />
           )}
         </div>
         {(error ?? problem ?? collected.error) && (
@@ -251,10 +251,11 @@ function Library({ imports, running, error, problem, run, started }: LibraryProp
             key={`${libraryVersion}/${query}`}
             filters={query}
             projectBpm={projectBpm(filters.project)}
-            analyzed={analyzed}
+            version={soundsVersion}
             onChanged={() => {
               setChanges((count) => count + 1);
             }}
+            onFindSimilar={findSimilar}
             editing={{
               tags,
               collections: collected.collections ?? [],
@@ -264,9 +265,6 @@ function Library({ imports, running, error, problem, run, started }: LibraryProp
               },
               onRemoved: () => {
                 setRemoved((count) => count + 1);
-              },
-              onFindSimilar: ({ id, filename }) => {
-                change({ similar: { id, filename }, search: "", description: null });
               },
             }}
           >

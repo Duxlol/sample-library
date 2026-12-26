@@ -41,7 +41,7 @@ if key_number(Path(sys.argv[1]).read_text()) != key_number(public_key):
 END
 # The app reads this file to find its newest version. With the analysis version, it can say
 # beforehand that an update tags every sound again.
-analysis=$(sed -n 's/^ANALYSIS_VERSION = "\(.*\)"/\1/p' backend/app/analysis/analyze.py)
+analysis=$(sed -n 's/^ANALYSIS_VERSION = "\(.*\)"/\1/p' backend/app/analysis/results.py)
 jq -n --arg version "$version" --arg analysis "${analysis:?not found}" --rawfile signature "$files/$setup.sig" \
   --arg notes "$changes" \
   --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$setup" \

@@ -1,22 +1,16 @@
 """Combines a sound's names, measurements and the AI model's opinion into one result."""
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 from app.analysis.audio import Audio, load_audio
 from app.analysis.classify import Guess, Vectors
 from app.analysis.clues import Clues, read_clues, read_names
-from app.analysis.key import Key, find_key
-from app.analysis.levels import Levels, measure_levels
+from app.analysis.key import find_key
+from app.analysis.levels import measure_levels
+from app.analysis.results import Analysis, Key, Tags
 from app.analysis.rhythm import Rhythm, measure_rhythm
 from app.analysis.taxonomy import Label
-
-# Change this when results would change. Every sound is then analyzed again in the background.
-ANALYSIS_VERSION = "3"
-# Results of this version only need new tags, which is far faster than reading the audio again.
-# Leave it empty when a new version also changes what is measured in the audio.
-SAME_AUDIO_VERSION = "2"
 
 # Names were right about 96% of the time on real Freesound uploads (Task 3.2).
 NAME_CONFIDENCE = 0.96
@@ -24,27 +18,6 @@ NAME_CONFIDENCE = 0.96
 CATEGORIES_WITHOUT_KEY = {"Drums", "FX"}
 
 Tagger = Callable[[Audio], tuple[Vectors, Guess]]
-
-
-@dataclass(frozen=True)
-class Tags:
-    category: str | None
-    sub_category: str | None
-    category_confidence: float
-    key: Key | None
-
-
-@dataclass(frozen=True)
-class Analysis:
-    category: str | None
-    sub_category: str | None
-    category_confidence: float
-    sample_type: str
-    bpm: float | None
-    bpm_confidence: float | None
-    key: Key | None
-    levels: Levels
-    vector: Vectors
 
 
 def analyze_sound(path: Path, folder: Path, tags: Sequence[str], tag: Tagger) -> Analysis:

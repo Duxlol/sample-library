@@ -150,7 +150,7 @@ def _free_path(directory: Path, sample: sqlite3.Row) -> Path:
         ending = known + (f" ({number})" if number > 1 else "") + original.suffix
         room = LONGEST_PATH - len(str(directory)) - 1 - len(ending)
         if room < 1:
-            raise OSError(None, "The path of the FL Studio folder is too long.")
+            raise OSError(None, "The path of the folder is too long.")
         path = directory / (original.stem[:room] + ending)
         if not path.exists():
             return path

@@ -29,9 +29,12 @@ router = APIRouter(prefix="/samples")
 class Sample(BaseModel):
     id: int
     filename: str
-    filepath: str
+    filepath: str | None
+    """Empty for a sound of the shared library that was never on this computer."""
     duration_ms: int
     is_missing: bool
+    is_online: bool
+    """Its file is not here, but can be downloaded from the shared library."""
     analysis_status: Literal["pending", "analyzed", "failed"]
     category: str | None
     sub_category: str | None
@@ -247,7 +250,7 @@ def _ranked_page(
 def _details_or_404(database: Database, sample_id: int) -> SampleDetails:
     rows = read_samples(database, [sample_id])
     # A sound without a location was replaced by an edited version of its file.
-    if not rows or rows[0]["filepath"] is None:
+    if not rows or (rows[0]["filepath"] is None and not rows[0]["is_online"]):
         raise HTTPException(404, "There is no such sound.")
     tags = database.execute(
         "SELECT name FROM tags WHERE id IN (SELECT tag_id FROM sample_tags WHERE sample_id = ?)"

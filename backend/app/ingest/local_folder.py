@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
+from typing import NamedTuple
 
 from app.ingest.audio_file import (
     AUDIO_SUFFIXES,
@@ -20,6 +21,16 @@ from app.search.words import index_outdated
 BATCH_SIZE = 50
 # Windows and most of its programs cannot open longer paths, unless a setting allows it.
 LONGEST_WINDOWS_PATH = 259
+
+# A file's size and time of its last change.
+type Stamp = tuple[int, int]
+
+
+class Changes(NamedTuple):
+    has_new_sounds: bool
+    # Some files could not be read yet, such as one that is still being copied.
+    is_unfinished: bool
+
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +120,103 @@ def run_import(
     # The next search would do this too, but then the user would wait for it.
     index_outdated(connection)
     _finish(connection, import_id, "finished")
+
+
+def import_changes(
+    connection: sqlite3.Connection,
+    import_id: int,
+    tried: dict[Path, Stamp],
+    settle: Callable[[], object],
+    should_stop: Callable[[], bool],
+) -> Changes:
+    """Bring a finished import up to date, without starting it again.
+
+    Files that cannot be read are kept in `tried`, so that they are only read again after a change.
+    """
+    row = connection.execute("SELECT folder FROM imports WHERE id = ?", (import_id,)).fetchone()
+    folder = Path(row["folder"])
+    # The folder may be on a drive that is not plugged in.
+    if not folder.is_dir():
+        return Changes(has_new_sounds=False, is_unfinished=False)
+    paths, scan_failures = find_audio_files(folder)
+    known = _known_files(connection, folder)
+    changed: dict[Path, Stamp] = {}
+    for path in paths:
+        if should_stop():
+            return Changes(has_new_sounds=False, is_unfinished=True)
+        stamp = _stamp(path)
+        if stamp and stamp != tried.get(path) and not _is_unchanged(known.get(str(path)), stamp):
+            changed[path] = stamp
+    # An empty folder is more likely a drive or network problem than a deleted library.
+    if paths and not scan_failures:
+        gone = known.keys() - {str(path) for path in paths}
+        _mark_missing(connection, {path for path in gone if not known[path].is_missing})
+    if changed:
+        # A file that is still being copied has other values after this, and waits for next time.
+        settle()
+
+    added = 0
+    is_unfinished = False
+    for batch in batched(changed, BATCH_SIZE, strict=False):
+        files: list[AudioFile] = []
+        failures: list[Failure] = []
+        read: list[Path] = []
+        for path in batch:
+            if should_stop():
+                break
+            if _stamp(path) != changed[path]:
+                is_unfinished = True
+                continue
+            try:
+                file = read_audio_file(path)
+            except OSError:
+                # Such as a file that another program is still writing.
+                is_unfinished = True
+                continue
+            except UnreadableAudioError as error:
+                failures.append(_failure(path, error))
+                tried[path] = changed[path]
+            else:
+                files.append(file)
+            read.append(path)
+        with connection:
+            added += sum(_save_file(connection, file) for file in files)
+            connection.executemany(
+                "DELETE FROM import_failures WHERE import_id = ? AND filepath = ?",
+                [(import_id, str(path)) for path in read],
+            )
+            _save_failures(connection, import_id, failures)
+        if should_stop():
+            return Changes(added > 0, is_unfinished=True)
+
+    with connection:
+        connection.execute(
+            """
+            UPDATE imports SET files_total = ?1, files_done = ?1, files_added = files_added + ?2
+            WHERE id = ?3 AND status = 'finished' AND (files_total IS NOT ?1 OR ?2 > 0)
+            """,
+            (len(paths), added, import_id),
+        )
+    if changed:
+        _import_credits(connection, import_id, folder)
+        index_outdated(connection)
+    return Changes(added > 0, is_unfinished)
+
+
+def _stamp(path: Path) -> Stamp | None:
+    try:
+        # SQLite cannot store the few Windows file names that are not valid text.
+        str(path).encode()
+        stat = path.stat()
+    except (OSError, UnicodeEncodeError):
+        return None
+    return stat.st_size, stat.st_mtime_ns
+
+
+def _is_unchanged(known: KnownFile | None, stamp: Stamp) -> bool:
+    return (
+        known is not None and not known.is_missing and stamp == (known.file_size, known.modified_ns)
+    )
 
 
 def find_audio_files(folder: Path) -> tuple[list[Path], list[Failure]]:

@@ -1,6 +1,6 @@
 // Steps that several checks of the app share.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -30,6 +30,12 @@ export function runInstaller(installer, options) {
     windowsVerbatimArguments: true,
     stdio: "inherit",
   });
+}
+
+/** Prints how long the last start took, step by step. */
+export function printStartTimes(appFolder) {
+  const log = readFileSync(path.join(appFolder, "data/backend.log"), "utf8");
+  console.log(log.match(/Start: .*/g)?.join("\n") ?? "The log has no start times");
 }
 
 /** Makes a library in the new folder "data", without opening the app's window. */

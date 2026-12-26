@@ -14,7 +14,7 @@ $key = "$Update/throwaway.key"
 npx tauri signer generate --ci --password check --write-keys $key
 npx tauri signer sign --private-key-path $key --password check --app-version $version "$Update/setup.exe"
 
-$analysis = (Select-String '^ANALYSIS_VERSION = "(.*)"' ../backend/app/analysis/analyze.py).Matches[0].Groups[1].Value
+$analysis = (Select-String '^ANALYSIS_VERSION = "(.*)"' ../backend/app/analysis/results.py).Matches[0].Groups[1].Value
 @{
     version = $version
     notes = "`n- A test of the patch notes."

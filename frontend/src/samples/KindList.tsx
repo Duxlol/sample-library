@@ -41,15 +41,15 @@ export function KindList({ counts, type, picked, onPick }: Props) {
               onClick={() => {
                 onPick(open && picked.part === null ? null : { kind, part: null });
               }}
-              className={`${BUTTON} h-11 gap-3 font-semibold ${open ? "bg-raised" : ""}`}
+              className={`${BUTTON} h-11 gap-2 font-semibold ${open ? "bg-raised" : ""}`}
               style={{ color: open ? kind.color : undefined }}
             >
               <Shape kind={kind} />
-              <span className="flex-1">{kind.name}</span>{" "}
+              <span className="flex-1 whitespace-nowrap">{kind.name}</span>{" "}
               <Count value={counts && countKind(counts, { kind, part: null })} />
             </button>
             {open && kind.parts.length > 0 && (
-              <div className="py-1 pl-12">
+              <div className="py-1 pl-10">
                 {kind.parts.map((part) => (
                   <button
                     key={part}
@@ -84,7 +84,7 @@ export function Shape({ kind }: { kind: Kind }) {
     <svg
       viewBox="0 0 63 100"
       preserveAspectRatio="none"
-      className="h-6 w-9 shrink-0"
+      className="h-6 w-8 shrink-0"
       fill={kind.color}
       aria-hidden
     >
