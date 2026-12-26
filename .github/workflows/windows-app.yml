@@ -65,6 +65,13 @@ jobs:
           Copy-Item -Recurse "$copy\Test Sounds" "$env:RUNNER_TEMP\Test Sounds"
           tools/check_windows_app/hide_visual_cpp.ps1 $copy "$env:RUNNER_TEMP\Test Sounds"
           node tools/check_windows_app/check.mjs $copy "$env:RUNNER_TEMP\Test Sounds" "$env:RUNNER_TEMP\screenshots"
+      - name: Use sounds that are only online
+        shell: pwsh
+        env:
+          SAMPLE_LIBRARY_ANALYSIS: "off"
+        run: |
+          Copy-Item -Recurse "dist\Klank" "$env:RUNNER_TEMP\Online App"
+          node tools/check_windows_app/online.mjs "$env:RUNNER_TEMP\Online App" "$env:RUNNER_TEMP\Online Sounds" "$env:RUNNER_TEMP\screenshots"
       - name: Install, update and remove the app
         shell: pwsh
         env:
@@ -84,6 +91,16 @@ jobs:
           if ((Get-FileHash $old).Hash -ne '5994510cc7331b474c5deef8e671d419205deb1482a5dc996abd75b7d65e4b95') { throw 'This is not the published installer' }
           Copy-Item -Recurse "dist\Klank\Test Sounds" "$env:RUNNER_TEMP\Renamed Sounds"
           node tools/check_windows_app/renamed.mjs $old "dist\installer\Klank Setup.exe" "$env:RUNNER_TEMP\Renamed Sounds" "$env:RUNNER_TEMP\screenshots"
+      - name: Update the published version
+        shell: pwsh
+        env:
+          SAMPLE_LIBRARY_ANALYSIS: "off"
+        run: |
+          $old = "$env:RUNNER_TEMP\Klank-Setup-0.2.0.exe"
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v0.2.0/Klank-Setup-0.2.0.exe" -OutFile $old
+          if ((Get-FileHash $old).Hash -ne 'edfbffb5f55373ea5afcbc9a9544e55ddd80177390fcdf80ec1f26085462b612') { throw 'This is not the published installer' }
+          Copy-Item -Recurse "dist\Klank\Test Sounds" "$env:RUNNER_TEMP\Published Sounds"
+          node tools/check_windows_app/published.mjs $old "dist\installer\Klank Setup.exe" "$env:RUNNER_TEMP\Published Sounds" "$env:RUNNER_TEMP\screenshots"
       - name: Update the app with its own button
         shell: pwsh
         env:

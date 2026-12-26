@@ -1,12 +1,15 @@
 """Runs the backend for the desktop app."""
 
+import os
 import socket
 import sys
 import threading
+import time
 
 import uvicorn
 
 from app.main import app
+from app.start_log import StartLog
 
 
 def main() -> None:
@@ -14,7 +17,9 @@ def main() -> None:
     listener = socket.create_server(("127.0.0.1", 0))
     print(listener.getsockname()[1], flush=True)
     # Nothing reads the output after the port, and a full pipe would block the backend.
-    server = uvicorn.Server(uvicorn.Config(app, access_log=False, timeout_graceful_shutdown=2))
+    log = StartLog(app, float(os.environ.get("SAMPLE_LIBRARY_STARTED_AT", time.time())))
+    server = uvicorn.Server(uvicorn.Config(log, access_log=False, timeout_graceful_shutdown=2))
+    log.reached("Python loaded")
     threading.Thread(target=_stop_with_the_window, args=(server,), daemon=True).start()
     server.run(sockets=[listener])
 

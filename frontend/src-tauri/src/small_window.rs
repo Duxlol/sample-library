@@ -8,6 +8,8 @@ use tauri::{
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
+use crate::sleep;
+
 const LABEL: &str = "small";
 
 /// Remembers where the user left the window: left, top, width and height in pixels.
@@ -25,6 +27,8 @@ pub fn set_up(app: &App, data: &Path) -> tauri::Result<()> {
         .minimizable(false)
         .skip_taskbar(true)
         .visible(false)
+        // It opens after the main window, and must not take the keyboard from it.
+        .focused(false)
         .data_directory(data.join("window"))
         .build()?;
     let place = data.join("small-window.txt");
@@ -33,6 +37,7 @@ pub fn set_up(app: &App, data: &Path) -> tauri::Result<()> {
     }
     app.manage(Place(place));
 
+    sleep::sleep_soon(&window);
     let small = window.clone();
     window.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {
@@ -51,6 +56,7 @@ pub fn show_or_hide(app: &AppHandle) -> tauri::Result<()> {
     if window.is_visible()? && window.is_focused()? {
         hide(&window)
     } else {
+        sleep::wake(&window);
         window.show()?;
         window.set_focus()?;
         // The window and the page in it take the keyboard separately.
@@ -71,7 +77,9 @@ fn hide(window: &WebviewWindow) -> tauri::Result<()> {
     save_place(window)?;
     // The page stops its sound.
     window.emit_to(LABEL, "hidden", ())?;
-    window.hide()
+    window.hide()?;
+    sleep::sleep_soon(window);
+    Ok(())
 }
 
 pub fn save_place_before_closing(app: &AppHandle) -> tauri::Result<()> {

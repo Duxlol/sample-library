@@ -4,10 +4,16 @@ import type { Filters } from "./filters";
 interface Props {
   filters: Filters;
   onChange: (changes: Partial<Filters>) => void;
+  placeholder?: string;
   autoFocus?: boolean;
 }
 
-export function SearchBox({ filters, onChange, autoFocus = false }: Props) {
+export function SearchBox({
+  filters,
+  onChange,
+  placeholder = "Search a name or describe a sound",
+  autoFocus = false,
+}: Props) {
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -38,7 +44,7 @@ export function SearchBox({ filters, onChange, autoFocus = false }: Props) {
       aria-label="Search"
       aria-keyshortcuts="Control+F /"
       title="Ctrl+F or / to search, Enter to search by description, Esc to stop the sound and go to the list"
-      placeholder="Search a name or describe a sound"
+      placeholder={placeholder}
       value={filters.search}
       onChange={(event) => {
         onChange({ search: event.target.value, description: null, similar: null });

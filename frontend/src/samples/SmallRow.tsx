@@ -1,4 +1,3 @@
-import { isTauri } from "@tauri-apps/api/core";
 import type { Sample } from "../api/client";
 import { ClickableWaveform } from "./ClickableWaveform";
 import { FavoriteButton } from "./FavoriteButton";
@@ -7,7 +6,7 @@ import { formatBpm, type RowProps } from "./SampleRow";
 import { formatDuration, percent, timePosition } from "./timeScale";
 
 /** A sound in the small window, on two lines. */
-export function SmallRow({ sample, selected, progress, onSelect, onDrag, onFavorite }: RowProps) {
+export function SmallRow({ sample, selected, progress, onSelect, onPress, onFavorite }: RowProps) {
   if (!sample) return <div className="h-full border-b border-line" />;
   const color = kindColor(sample.category);
   return (
@@ -17,18 +16,13 @@ export function SmallRow({ sample, selected, progress, onSelect, onDrag, onFavor
       onMouseDown={() => {
         onSelect();
       }}
-      draggable={isTauri() && !sample.is_missing}
-      onDragStart={(event) => {
-        // The browser's own drag cannot carry a real file.
-        event.preventDefault();
-        onDrag();
-      }}
-      className={`grid h-full grid-cols-[minmax(0,1fr)_5.25rem_1.75rem] items-center gap-2.5 border-b border-line pr-2 pl-3.5 ${
+      onPointerDown={onPress}
+      className={`grid h-full select-none grid-cols-[minmax(0,1fr)_5.25rem_1.75rem] items-center gap-2.5 border-b border-line pr-2 pl-3.5 ${
         selected ? "bg-selected" : "hover:bg-raised"
       } ${sample.is_missing ? "opacity-50" : ""}`}
     >
       <div className="min-w-0">
-        <p className="truncate font-semibold" title={sample.filepath}>
+        <p className="truncate font-semibold" title={sample.filepath ?? undefined}>
           {sample.filename}
         </p>
         <p className="mt-0.5 flex items-center gap-2 text-xs text-soft">

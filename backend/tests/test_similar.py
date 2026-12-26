@@ -1,4 +1,6 @@
 import sqlite3
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -8,9 +10,10 @@ from fastapi.testclient import TestClient
 
 from app.analysis.classify import Vectors
 from app.analysis.model_files import MODEL_ID
-from app.search import descriptions
+from app.search import descriptions, idle
 from app.search.descriptions import DescriptionReader, ModelMissingError
-from app.search.similar import VECTOR_LENGTH
+from app.search.filters import Filters
+from app.search.similar import VECTOR_LENGTH, SoundVectors
 from tests.library import add_sound
 
 
@@ -105,6 +108,63 @@ class StandInModel:
     def embed_texts(self, texts: list[str]) -> Vectors:
         self.texts += texts
         return np.stack([vector({"dusty": 170, "bright": 5}[text]) for text in texts])
+
+
+def wait_until(is_so: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 5
+    while not is_so():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+
+def test_vectors_are_freed_when_unused_and_loaded_again(
+    library: sqlite3.Connection, snare: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(idle, "IDLE_SECONDS", 0.2)
+    vectors = SoundVectors()
+    before = vectors.rank(library, vector(0), Filters())
+    assert len(vectors._vectors) == 4
+
+    wait_until(lambda: len(vectors._vectors) == 0)
+    assert vectors.rank(library, vector(0), Filters()) == before
+
+
+def test_vectors_in_use_are_kept(
+    library: sqlite3.Connection, snare: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(idle, "IDLE_SECONDS", 0.5)
+    vectors = SoundVectors()
+    for _ in range(8):
+        vectors.vector_of(library, snare)
+        time.sleep(0.1)
+        assert len(vectors._vectors) == 4
+
+
+def test_the_model_is_freed_when_unused_and_loaded_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    loaded: list[StandInModel] = []
+
+    def load(reader: DescriptionReader) -> StandInModel:
+        if reader._model is None:
+            loaded.append(StandInModel())
+            monkeypatch.setattr(reader, "_model", loaded[-1])
+        return loaded[-1]
+
+    monkeypatch.setattr(idle, "IDLE_SECONDS", 0.2)
+    monkeypatch.setattr(DescriptionReader, "_load", load)
+    reader = DescriptionReader(tmp_path)
+    reader.read("dusty")
+    reader.read("bright")
+    assert len(loaded) == 1
+
+    wait_until(lambda: reader._model is None)
+    # A remembered description does not need the model.
+    reader.read("dusty")
+    assert len(loaded) == 1
+    reader._remembered.clear()
+    reader.read("dusty")
+    assert [model.texts for model in loaded] == [["dusty", "bright"], ["dusty"]]
 
 
 @pytest.mark.usefixtures("snare")

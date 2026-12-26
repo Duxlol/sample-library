@@ -98,7 +98,7 @@ export function CollectionBar({ collections, picked, onPick, onChange }: Props) 
                 }}
                 className={`${BUTTON} ml-auto bg-raised hover:bg-selected`}
               >
-                Copy to FL Studio folder
+                Copy to a folder
               </button>
               <button
                 aria-expanded={asking === "credits"}

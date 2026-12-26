@@ -3,6 +3,7 @@ use std::{
     io::{self, BufRead, BufReader},
     path::Path,
     process::{Child, Command, Stdio},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 /// The Python program that holds the library. It closes itself when its input closes, which
@@ -41,10 +42,18 @@ impl Backend {
 }
 
 fn spawn(folder: &Path, data: &Path) -> io::Result<Child> {
+    let started = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     let mut command = Command::new(folder.join("backend").join("python.exe"));
     command
         .args(["-m", "app.desktop"])
         .env("SAMPLE_LIBRARY_DATA_DIR", data)
+        // For the start times in the log.
+        .env(
+            "SAMPLE_LIBRARY_STARTED_AT",
+            started.as_secs_f64().to_string(),
+        )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(File::create(data.join("backend.log"))?);

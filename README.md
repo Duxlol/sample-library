@@ -24,7 +24,9 @@ Finished versions will be on the [releases page](../../releases). To try the new
 
 Neither is signed, so Windows may show a warning for an unknown publisher.
 
-While the app is open, Ctrl+Shift+Space opens a small window that stays on top of FL Studio, and pressing it again hides it. You can choose other keys in the full window's settings. Esc stops the sound that is playing in either window, and hiding the small window stops its sound too.
+While the app is running, Ctrl+Shift+Space opens a small window that stays on top of other programs, and pressing it again hides it. You can choose other keys in the full window's settings. Esc stops the sound that is playing in either window, and hiding the small window stops its sound too.
+
+Closing the full window leaves the app running next to the clock, so that these keys keep working. Click its icon there to open the window again, or right-click it to quit. The settings have a switch to quit on closing instead, and one to start the app with Windows.
 
 The app keeps its database and temporary files in a `data` folder next to the program. It also has a `Test Sounds` folder to try.
 
@@ -38,7 +40,7 @@ Klank was called Sample Library until version 0.1.0. An update replaces the old 
 
 ### Remove the app
 
-Uninstall it in Windows' settings. Your library's database stays unless you tick **Delete the application data**. If you only unzipped the app, delete its folder. Your sounds and your FL Studio folder stay where they are.
+Uninstall it in Windows' settings. Your library's database stays unless you tick **Delete the application data**. If you only unzipped the app, turn off **Start Klank with Windows** in its settings, quit it, and delete its folder. Your sounds and the folder with your copied collections stay where they are.
 
 ### Backups
 
@@ -65,7 +67,7 @@ Open http://127.0.0.1:5173. Paste the path of a folder to import it (later ones 
 
 `just package` builds the Windows app. It also needs [Rust](https://www.rust-lang.org/tools/install).
 
-To prepare a release, raise the version in `frontend/src-tauri/tauri.conf.json`, add its section to [CHANGELOG.md](CHANGELOG.md) from the "Patch note" lines of the merged pull requests, and get that into `main`. The [Release](../../actions/workflows/release.yml) workflow then starts by itself, and asks for your approval before it uses the signing key. It makes a draft that only you can see. Without a new version number, it does nothing. You can also start it by hand. Nothing is public until you open it on the releases page and press **Publish release**.
+To prepare a release, raise the version in `frontend/src-tauri/tauri.conf.json`, add its section to [CHANGELOG.md](CHANGELOG.md) from the "Patch note" lines of the merged pull requests, let the [Windows check](.github/workflows/windows-app.yml) update from the version published before it, and get that into `main`. The [Release](../../actions/workflows/release.yml) workflow then starts by itself, and asks for your approval before it uses the signing key. It makes a draft that only you can see. Without a new version number, it does nothing. You can also start it by hand. Nothing is public until you open it on the releases page and press **Publish release**.
 
 The workflow signs the installer with the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` in the GitHub environment `release`. Limit that environment to `main`, with yourself as required reviewer, and keep the secrets nowhere else on GitHub. Keep a copy of both elsewhere, because GitHub never shows them again. The public key that belongs to it is in `tauri.conf.json`, and the app accepts no other.
 

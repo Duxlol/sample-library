@@ -49,7 +49,7 @@ export function PlayerBar({
     >
       <PlayButton sample={sample} player={player} className="size-14" />
       <div className="min-w-0 flex-2 text-sm text-soft">
-        <h2 className="truncate text-xl font-bold text-ink" title={sample.filepath}>
+        <h2 className="truncate text-xl font-bold text-ink" title={sample.filepath ?? undefined}>
           {sample.filename}
         </h2>
         <p className="truncate">
@@ -77,7 +77,13 @@ export function PlayerBar({
             Collect
           </button>
         </div>
-        {player.failed && <p className="text-red-400">This sound could not be played.</p>}
+        {player.failed && (
+          <p className="text-red-400">
+            {sample.is_online
+              ? "This sound could not be downloaded. Are you online?"
+              : "This sound could not be played."}
+          </p>
+        )}
       </div>
       <div className="relative h-14 min-w-0 flex-1 max-[900px]:hidden">
         <ClickableWaveform
@@ -99,7 +105,7 @@ export function PlayerBar({
           className="flex h-14 shrink-0 cursor-grab items-center rounded-xl px-5 font-bold text-window"
           style={{ backgroundColor: color }}
         >
-          Drag into FL Studio
+          Drag into your project
         </div>
       )}
     </footer>

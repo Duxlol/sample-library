@@ -4,7 +4,7 @@ use serde::Serialize;
 use tauri::{AppHandle, State, ipc::Channel};
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
-use crate::small_window;
+use crate::{background, small_window};
 
 /// The update that was found, kept here so that the page cannot choose what is installed.
 #[derive(Default)]
@@ -66,6 +66,7 @@ pub async fn install_update(
     let installer = update.download(on_chunk, || ()).await.map_err(describe)?;
     // The window's place is worth less than the update.
     let _ = small_window::save_place_before_closing(&app);
+    background::show_after_update(&app);
     update.install(installer).map_err(describe)
 }
 
