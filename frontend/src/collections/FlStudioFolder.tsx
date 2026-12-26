@@ -51,7 +51,7 @@ export function FlStudioFolder({ collection }: { collection: Collection }) {
 
   return (
     <section
-      aria-label="Copy to FL Studio folder"
+      aria-label="Copy to a folder"
       className="flex flex-col gap-2 rounded-xl bg-bar p-4 text-soft"
     >
       {folder && (
@@ -107,9 +107,9 @@ export function FlStudioFolder({ collection }: { collection: Collection }) {
             </ul>
           )}
           <p>
-            Only once: press Open folder, and drag the selected folder onto the Browser in FL
-            Studio. You can also add it in FL Studio under Options &gt; File settings &gt; Browser
-            extra search folders. Keep the folder where it is, because your projects use its sounds.
+            In FL Studio, only once: press Open folder, and drag the selected folder onto the
+            Browser. You can also add it under Options &gt; File settings &gt; Browser extra search
+            folders. Keep the folder where it is, because your projects use its sounds.
           </p>
         </>
       )}

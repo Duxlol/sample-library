@@ -262,6 +262,22 @@ Start this only if Phase 6 still feels slow in daily use. It adds a C++ codebase
 * **Rules:** Never do network, file, or other blocking work on the audio thread. Confirm the JUCE license choice with me first.
 * **Done when:** I can search, preview in time, and drag a sample in without leaving FL Studio, and closing the desktop app never freezes or crashes FL Studio.
 
+### Later ideas (not planned yet)
+
+Nothing here is approved for building. Each idea needs its own plan first.
+
+**Other music programs.** The app is made for FL Studio first, but most of it works anywhere: search, preview, the hotkey, and dragging a file into another window.
+
+* **Windows programs first** (Ableton Live, Reaper, Cubase, Studio One, Bitwig). Test dragging into each one, as in Task 6.4, before saying that it is supported. Collections are copied to a normal folder, which these programs can probably add to their own browsers. Check that per program.
+* **Logic Pro** only runs on a Mac, so it needs a Mac version of the app first: other packaging, other drag-and-drop tests, a Mac to test on, and probably $99/year for Apple's Developer Program to let people install it without warnings.
+* Reading a program's tempo automatically would need a plugin (Phase 9), and Logic Pro only loads Audio Units plugins, not VST3.
+
+**A central library of pretagged sounds,** as Splice and FL Cloud have. People would find sounds without importing or tagging anything themselves.
+
+* **Licenses are the first question.** We may only share sounds whose license allows redistribution: CC0, public domain and CC BY with credits (Section 7). Sounds from people's own folders never qualify. Uploads would also need rules, checks and a way to take sounds down.
+* **Hosting is the second.** Tens of thousands of sounds are many gigabytes, and downloads cost money as soon as free limits run out. The $0 budget would need a new decision.
+* **What it means for Python:** the tagging could run once, on our side, and the app would download the tags. The app still needs its own tagging for people's own folders, and the AI model for searching by description. It could only drop Python if those were given up or rebuilt.
+
 ## 9. Key Risks
 
 | Risk | Response |

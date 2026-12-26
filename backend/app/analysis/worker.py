@@ -1,23 +1,18 @@
-"""Analyzes every waiting sound, in a process of its own. Started by AnalysisRunner.
+"""Analyzes every waiting sound. Runs in the process that start_worker.py describes."""
 
-Each line it prints is a report for the app. If the app is gone, printing fails and this ends too.
-"""
-
-import json
 import logging
 import os
 import sqlite3
-import sys
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
 from pathlib import Path
-from urllib.error import URLError
 
-from app.analysis.analyze import Analysis, Tagger, Tags, analyze_sound, tag_again
+from app.analysis.analyze import Tagger, analyze_sound, tag_again
 from app.analysis.audio import Audio
 from app.analysis.classify import Classifier, Guess, Vectors
-from app.analysis.model_files import CLAP_FILES, download_model
+from app.analysis.results import Analysis, Tags
+from app.analysis.runner import report
 from app.db.analysis import (
     find_earlier_analysis,
     imported_folder,
@@ -39,19 +34,7 @@ Classify = Callable[[Vectors], Guess]
 logger = logging.getLogger(__name__)
 
 
-class NoConnectionError(Exception):
-    pass
-
-
 def main(database: Path, models: Path) -> None:
-    try:
-        download_model(
-            models, CLAP_FILES, lambda done, total: _report(downloaded=done, total=total)
-        )
-    except (URLError, ConnectionError, TimeoutError) as error:
-        raise NoConnectionError(
-            "The AI model could not be downloaded. Check your internet connection."
-        ) from error
     with closing(connect(database)) as connection:
         analyze_waiting(connection, *_load_tagger(models))
 
@@ -100,7 +83,7 @@ def _analyze_batch(
                     continue
             jobs[pool.submit(_analyze, path, folder, tags, tag)] = sample_id
     for job in as_completed(jobs):
-        _report()
+        report()
         result = job.result()
         if result is not None:
             results[jobs[job]] = result
@@ -120,27 +103,14 @@ def _analyze(path: Path, folder: Path, tags: Sequence[str], tag: Tagger) -> Anal
 
 def _load_tagger(models: Path) -> tuple[Tagger, Classify]:
     # The rest of this file has to work without the optional model packages.
-    from app.analysis.clap import ClapModel
+    from app.analysis.clap import ClapAudioModel, ClapTextModel
 
     # The part that reads text is large and only needed here, so its memory is freed right away.
-    classifier = Classifier(ClapModel(models).embed_texts)
-    model = ClapModel(models, threads=1)
+    classifier = Classifier(ClapTextModel(models).embed_texts)
+    model = ClapAudioModel(models, threads=1)
 
     def tag(audio: Audio) -> tuple[Vectors, Guess]:
         vector = model.embed_audio(audio)
         return vector, classifier.classify(vector)
 
     return tag, classifier.classify
-
-
-def _report(**values: int | str) -> None:
-    print(json.dumps(values), flush=True)
-
-
-if __name__ == "__main__":
-    try:
-        main(Path(sys.argv[1]), Path(sys.argv[2]))
-    except Exception as error:
-        logger.exception("The analysis stopped")
-        _report(error=str(error) or type(error).__name__)
-        sys.exit(1)

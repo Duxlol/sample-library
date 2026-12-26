@@ -38,6 +38,9 @@ class ImportRunner:
             self._thread.start()
             return import_id
 
+    def is_running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
     def stop(self, import_id: int) -> None:
         with self._lock:
             if import_id == self._import_id:

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import type { Sample } from "../api/client";
 import { useProject } from "../project/useProject";
 import { useDebounced } from "../useDebounced";
 import { type Filters, NO_FILTERS } from "./filters";
@@ -28,5 +29,8 @@ export function useFilters() {
   const change = (changes: Partial<Filters>) => {
     setFilters((current) => ({ ...current, ...changes }));
   };
-  return { filters, settled, change, setFilters, changeProject };
+  const findSimilar = ({ id, filename }: Sample) => {
+    change({ similar: { id, filename }, search: "", description: null });
+  };
+  return { filters, settled, change, findSimilar, setFilters, changeProject };
 }

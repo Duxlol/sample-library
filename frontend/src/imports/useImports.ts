@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { errorMessage, fetchImports, type Import } from "../api/client";
 
 const POLL_MS = 500;
+// The backend looks for new sounds by itself.
+const IDLE_POLL_MS = 3000;
 
 /**
- * Keeps the imported folders up to date while one of them is being read.
+ * Keeps the imported folders up to date, more often while one of them is being read.
  * They are null until the backend has answered once.
  */
 export function useImports() {
@@ -31,8 +33,7 @@ export function useImports() {
   }, [refresh]);
 
   useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => void refresh(), POLL_MS);
+    const timer = setInterval(() => void refresh(), running ? POLL_MS : IDLE_POLL_MS);
     return () => {
       clearInterval(timer);
     };

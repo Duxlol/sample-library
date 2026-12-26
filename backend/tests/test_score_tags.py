@@ -6,10 +6,8 @@ from threading import Thread
 
 import numpy as np
 
-from app.analysis.analyze import Analysis
 from app.analysis.classify import Vectors
-from app.analysis.key import Key
-from app.analysis.levels import Levels
+from app.analysis.results import Analysis, Key, Levels
 from app.analysis.taxonomy import TAXONOMY
 from tools.labeled_sounds import LabeledSound, WebFile, read_list
 from tools.score_tags import Result, Tally, score, score_categories

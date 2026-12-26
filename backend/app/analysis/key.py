@@ -1,14 +1,10 @@
 """Finds the musical key of tonal sounds."""
 
-from dataclasses import dataclass
-from typing import Literal
-
 import librosa
 import numpy as np
 
 from app.analysis.audio import Audio
-
-Mode = Literal["major", "minor"]
+from app.analysis.results import Key, Mode
 
 RATE = 22050
 # The key rarely changes within a loop, and this keeps long files quick.
@@ -29,13 +25,6 @@ PROFILES: dict[Mode, tuple[float, ...]] = {
 MIN_FIT = 0.7
 # A single note or a bare melody fits several keys almost equally.
 MIN_LEAD = 0.05
-
-
-@dataclass(frozen=True)
-class Key:
-    root: str
-    mode: Mode
-    confidence: float
 
 
 def find_key(audio: Audio) -> Key | None:
