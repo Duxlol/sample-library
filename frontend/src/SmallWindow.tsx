@@ -3,17 +3,21 @@ import { useEffect, useState } from "react";
 import { useFolderDrop } from "./imports/useFolderDrop";
 import { ProjectSentence } from "./project/ProjectSentence";
 import { projectBpm } from "./project/useProject";
+import { FilterLabels } from "./samples/FilterLabels";
+import { FiltersButton } from "./samples/FiltersButton";
 import { toQuery } from "./samples/filters";
 import { KindPicker } from "./samples/KindPicker";
 import { NoMatches } from "./samples/NoMatches";
 import { SampleList } from "./samples/SampleList";
 import { SearchBox } from "./samples/SearchBox";
+import { SimilarTo } from "./samples/SimilarTo";
 import { SmallFilters } from "./samples/SmallFilters";
 import { useFilters } from "./samples/useFilters";
 
 /** Stays on top of FL Studio, for finding, playing and dragging a sound. */
 export function SmallWindow() {
-  const { filters, settled, change, setFilters, changeProject } = useFilters();
+  const { filters, settled, change, findSimilar, setFilters, changeProject } = useFilters();
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const timesShown = useTimesShown();
   const query = toQuery(settled);
   useFolderDrop(() => {
@@ -24,32 +28,61 @@ export function SmallWindow() {
     <div className="flex h-screen flex-col">
       <header className="flex flex-col gap-2.5 bg-sidebar p-3.5">
         {/* A new key puts the cursor in the search box each time the window is shown. */}
-        <div className="flex">
-          <SearchBox key={timesShown} filters={filters} onChange={change} autoFocus />
+        <div className="flex gap-2">
+          <SearchBox
+            key={timesShown}
+            filters={filters}
+            onChange={change}
+            placeholder="Search or describe a sound"
+            autoFocus
+          />
+          <FiltersButton
+            open={filtersOpen}
+            onClick={() => {
+              setFiltersOpen(!filtersOpen);
+            }}
+          />
         </div>
-        <ProjectSentence
-          small
-          project={filters.project}
-          onChange={changeProject}
-          fits={filters.fitsProject}
-          onFits={(fitsProject) => {
-            change({ fitsProject });
-          }}
-        />
         <KindPicker
           picked={filters.kind}
           onPick={(kind) => {
             change({ kind });
           }}
         />
-        <SmallFilters filters={filters} onChange={change} />
+        {filtersOpen ? (
+          <>
+            <SmallFilters filters={filters} onChange={change} />
+            <h2 className="-mb-1.5 text-xs text-dim">My project</h2>
+            <ProjectSentence
+              small
+              project={filters.project}
+              onChange={changeProject}
+              fits={filters.fitsProject}
+              onFits={(fitsProject) => {
+                change({ fitsProject });
+              }}
+            />
+          </>
+        ) : (
+          <FilterLabels filters={filters} onChange={change} onProject={changeProject} />
+        )}
+        {filters.similar && (
+          <SimilarTo
+            filename={filters.similar.filename}
+            onLeave={() => {
+              change({ similar: null });
+            }}
+          />
+        )}
       </header>
       {/* The full window may have added or changed sounds since the last time. */}
       <SampleList
         key={query}
         filters={query}
-        analyzed={timesShown}
+        version={timesShown}
         projectBpm={projectBpm(filters.project)}
+        projectKey={filters.project.key}
+        onFindSimilar={findSimilar}
       >
         <NoMatches filters={settled} onChange={setFilters} />
       </SampleList>

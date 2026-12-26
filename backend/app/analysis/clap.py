@@ -26,37 +26,39 @@ MAX_FREQUENCY = 14_000
 MAX_WORDS = 77
 
 
-class ClapModel:
+class ClapAudioModel:
     """Load it once and reuse it, because loading takes far longer than one sound."""
 
     def __init__(self, folder: Path, threads: int = 0) -> None:
         """`threads` is for one sound. 0 uses every processor core, which wastes time when
         several sounds are analyzed at once.
         """
-        self._folder = folder
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = threads
-        self._audio = onnxruntime.InferenceSession(folder / "audio_model.onnx", options)
-        self._text: onnxruntime.InferenceSession | None = None
-        self._tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
-        self._tokenizer.enable_truncation(MAX_WORDS)
+        self._session = onnxruntime.InferenceSession(folder / "audio_model.onnx", options)
 
     def embed_audio(self, audio: Audio) -> Vectors:
         """One vector of length 1 for the sound's first 10 seconds."""
         features = prepare_audio(audio)[np.newaxis, np.newaxis]
-        vectors = self._audio.run(["audio_embeds"], {"input_features": features})[0]
+        vectors = self._session.run(["audio_embeds"], {"input_features": features})[0]
         return _normalize(vectors[0])
+
+
+class ClapTextModel:
+    """Four times the size of the audio part, and most sounds are analyzed without it."""
+
+    def __init__(self, folder: Path) -> None:
+        self._session = onnxruntime.InferenceSession(folder / "text_model.onnx")
+        self._tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
+        self._tokenizer.enable_truncation(MAX_WORDS)
 
     def embed_texts(self, texts: Sequence[str]) -> Vectors:
         """One vector of length 1 per text, comparable with the ones for sounds."""
-        if self._text is None:
-            # Four times the size of the audio part, and most sounds are analyzed without it.
-            self._text = onnxruntime.InferenceSession(self._folder / "text_model.onnx")
         # The converted model cannot tell padding from words, so texts of different lengths
         # cannot share a batch.
         encoded = [self._tokenizer.encode(text).ids for text in texts]
         vectors = [
-            self._text.run(["text_embeds"], {"input_ids": np.array([ids], dtype=np.int64)})[0][0]
+            self._session.run(["text_embeds"], {"input_ids": np.array([ids], dtype=np.int64)})[0][0]
             for ids in encoded
         ]
         return _normalize(np.stack(vectors))

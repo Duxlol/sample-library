@@ -6,7 +6,8 @@ import soundfile
 
 from app.analysis import audio as audio_module
 from app.analysis.audio import Audio, load_audio
-from app.analysis.levels import Levels, measure_levels
+from app.analysis.levels import measure_levels
+from app.analysis.results import Levels
 from app.ingest.audio_file import UnreadableAudioError
 
 RATE = 48_000

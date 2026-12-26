@@ -8,7 +8,7 @@ import {
   type SampleDetails,
 } from "../api/client";
 import { KEYS } from "./keys";
-import { KINDS } from "./kinds";
+import { KindOptions } from "./KindOptions";
 
 interface Props {
   sampleId: number;
@@ -128,19 +128,7 @@ function Form({ details, suggestions, onSave, onClose }: FormProps) {
             className={FIELD}
           >
             <option value="|">Unknown</option>
-            {KINDS.map(({ name, categories, parts }) => (
-              <optgroup key={name} label={name}>
-                {!categories.includes(parts[0] ?? "") && <option value={`${name}|`}>{name}</option>}
-                {parts.map((part) => (
-                  <option
-                    key={part}
-                    value={categories.includes(part) ? `${part}|` : `${name}|${part}`}
-                  >
-                    {part}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
+            <KindOptions />
           </select>
         </label>
         <div role="group" aria-label="Length" className="flex flex-col gap-1">

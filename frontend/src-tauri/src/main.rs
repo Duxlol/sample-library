@@ -1,7 +1,9 @@
 #![windows_subsystem = "windows"]
 
 mod backend;
+mod background;
 mod hotkey;
+mod sleep;
 mod small_window;
 mod updates;
 
@@ -10,10 +12,27 @@ use std::{
 };
 
 use backend::Backend;
-use tauri::{Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{Manager, State, WebviewUrl, WebviewWindowBuilder, window::Color};
+
+/// `--color-window` in index.css. Without it, the window is white until the page is drawn.
+const BACKGROUND: Color = Color(0x21, 0x1c, 0x2b, 0xff);
 
 fn main() {
     tauri::Builder::default()
+        // First, so that a second copy ends before it opens the library.
+        .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
+            if !arguments
+                .iter()
+                .any(|argument| argument == background::HIDDEN)
+            {
+                background::show(app);
+            }
+        }))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg(background::HIDDEN)
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -25,6 +44,10 @@ fn main() {
             hotkey::hotkey,
             hotkey::set_hotkey,
             small_window::show_small_window,
+            background::keeps_running,
+            background::set_keep_running,
+            background::starts_with_windows,
+            background::set_start_with_windows,
             updates::find_update,
             updates::install_update
         ])
@@ -42,22 +65,21 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(&data)?;
 
     app.manage(Mutex::new(Backend::start(folder, &data)));
-    small_window::set_up(app, &data)?;
     hotkey::set_up(app, &data);
+    let hidden = background::set_up(app, &data)?;
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
         .title("Klank")
         .inner_size(1000.0, 700.0)
+        .background_color(BACKGROUND)
+        .visible(!hidden)
         .data_directory(data.join("window"))
         .build()?;
-    let handle = app.handle().clone();
-    window.on_window_event(move |event| {
-        if let WindowEvent::Destroyed = event {
-            // The hidden small window would keep the app running. Its place is worth less than
-            // closing, so a failure to save it is ignored.
-            let _ = small_window::save_place_before_closing(&handle);
-            handle.exit(0);
-        }
-    });
+    background::follow(&window);
+    if hidden {
+        sleep::sleep_soon(&window);
+    }
+    // After the main window, which the person is waiting for.
+    small_window::set_up(app, &data)?;
     Ok(())
 }
 

@@ -1,43 +1,71 @@
+import { isTauri } from "@tauri-apps/api/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   type Collection,
   correctSample,
   errorMessage,
+  fetchOriginal,
   fetchSamples,
+  loadAhead,
+  makeMatchedCopy,
   type OptionCount,
   recordDrag,
+  recordDrags,
   type Sample,
   setFavorite,
+  setFavorites,
 } from "../api/client";
 import { CollectMenu } from "../collections/CollectMenu";
+import { folderOf } from "../folders/paths";
 import { MissingSound } from "../missing/MissingSound";
-import { dragFile } from "./dragFile";
+import { findFlStudioFolder } from "../collections/flStudioFolderChoice";
+import { type Match, matchOf } from "../project/match";
+import { dragFiles, watchMouseButton } from "./dragFiles";
+import { KindMenu, type KindOfSample } from "./KindMenu";
 import { ListHeader } from "./ListHeader";
+import { PickedBar } from "./PickedBar";
+import { PickedCollect } from "./PickedCollect";
+import { PickedTags } from "./PickedTags";
 import { PlayerBar } from "./PlayerBar";
 import { SampleRow } from "./SampleRow";
 import { SmallPlayerBar } from "./SmallPlayerBar";
 import { SmallRow } from "./SmallRow";
 import { TagEditor } from "./TagEditor";
+import { usePicked } from "./usePicked";
+import { usePlayback } from "./usePlayback";
 import { usePlayer } from "./usePlayer";
+import { useRowDrag } from "./useRowDrag";
 import { useSamplePages } from "./useSamplePages";
 
 const ROW_HEIGHT = 42;
 const SMALL_ROW_HEIGHT = 54;
 // Enough rows that holding an arrow key does not outrun the loading.
 const LOAD_AHEAD = 50;
+// Holding an arrow key passes many sounds, which should not all be downloaded.
+const REST_MS = 150;
 
 interface Props {
   filters: string;
   /** Loops are played at this BPM. */
   projectBpm: number | null;
-  /** How many sounds have tags. The list loads its sounds again when this changes. */
-  analyzed: number;
+  /** Loops are played and dragged in this key. Empty for any key. */
+  projectKey: string;
+  /** The list loads its sounds again when this changes, and keeps its place. */
+  version: number | string;
   /** Shown when no sound passes the filters. */
   children: ReactNode;
   /** A sound may now count for other filters. */
   onChanged?: () => void;
-  /** Without this, the list is drawn for the small window, which can only play and drag. */
+  onFindSimilar: (sample: Sample) => void;
+  /** Without this, the list is drawn for the small window. */
   editing?: Editing;
 }
 
@@ -47,26 +75,79 @@ interface Editing {
   collections: Collection[];
   /** Loads the collections again. */
   onCollect: () => Promise<void>;
-  onFindSimilar: (sample: Sample) => void;
+  /** Shows the sounds in this folder. */
+  onShowFolder: (path: string) => void;
+  onMakeKit: (sample: Sample) => void;
   /** A missing sound was removed from the library. */
   onRemoved: () => void;
 }
 
-export function SampleList({ filters, projectBpm, analyzed, children, onChanged, editing }: Props) {
-  const { total, notCompared, error, sampleAt, loadRange, replace } = useSamplePages(
-    filters,
-    analyzed,
-  );
+/** The path of a copy that fits the project. */
+async function copyOf({ id }: Sample, { speed, semitones }: Match): Promise<string> {
+  return makeMatchedCopy(id, speed, semitones, await findFlStudioFolder());
+}
+
+export function SampleList({
+  filters,
+  projectBpm,
+  projectKey,
+  version,
+  children,
+  onChanged,
+  onFindSimilar,
+  editing,
+}: Props) {
   const [selected, setSelected] = useState<number | null>(null);
+  // By how many rows the visible sounds moved. A new object for each time.
+  const [shift, setShift] = useState({ rows: 0 });
   const [problem, setProblem] = useState<string | null>(null);
+  /** About a drag of an online sound. */
+  const [notice, setNotice] = useState<string | null>(null);
   const [panel, setPanel] = useState<"tags" | "collect" | null>(null);
-  const player = usePlayer(projectBpm);
+  const player = usePlayer(projectBpm, projectKey);
+  const [{ matchLoops }] = usePlayback();
   const scroller = useRef<HTMLDivElement>(null);
+  const rowHeight = editing ? ROW_HEIGHT : SMALL_ROW_HEIGHT;
+
+  /** At the top of the list, new sounds may push the others down. */
+  const firstVisible = () => {
+    const top = scroller.current?.scrollTop ?? 0;
+    return top > 0 ? Math.floor(top / rowHeight) : null;
+  };
+  const { total, notCompared, error, refreshes, sampleAt, loadRange, replace } = useSamplePages(
+    filters,
+    version,
+    {
+      keep: () => [firstVisible(), selected].filter((index) => index !== null),
+      onMoved: (moved) => {
+        forgetAnchor();
+        const top = firstVisible();
+        const newTop = top === null ? null : moved.get(top);
+        if (top !== null && newTop != null) setShift({ rows: newTop - top });
+        // The user may have picked another sound in the meantime, which stays picked.
+        setSelected((current) => {
+          const index = current === null ? undefined : moved.get(current);
+          return index === undefined ? current : index;
+        });
+        if (selected !== null && moved.get(selected) === null) {
+          setPanel(null);
+          player.stop();
+        }
+      },
+    },
+  );
+  const { picked, toggle, pickRange, pickAll, clearPicked, updatePicked, forgetAnchor } = usePicked(
+    {
+      filters,
+      sampleAt,
+      onProblem: setProblem,
+    },
+  );
   // eslint-disable-next-line react-hooks/incompatible-library -- the app does not use React Compiler
   const virtualizer = useVirtualizer({
     count: total ?? 0,
     getScrollElement: () => scroller.current,
-    estimateSize: () => (editing ? ROW_HEIGHT : SMALL_ROW_HEIGHT),
+    estimateSize: () => rowHeight,
     overscan: 10,
   });
   const rows = virtualizer.getVirtualItems();
@@ -76,7 +157,12 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
   useEffect(() => {
     if (first === undefined || last === undefined || !total) return;
     loadRange(Math.max(first - LOAD_AHEAD, 0), Math.min(last + LOAD_AHEAD, total - 1));
-  }, [first, last, total, loadRange, analyzed]);
+  }, [first, last, total, loadRange, refreshes]);
+
+  // Before the browser draws, so the visible sounds do not jump.
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop += shift.rows * rowHeight;
+  }, [shift, rowHeight]);
 
   // The editor takes room from the list, which must not hide the sound being edited.
   const listHeight = virtualizer.scrollRect?.height;
@@ -84,20 +170,82 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
     if (panel === "tags" && selected !== null) virtualizer.scrollToIndex(selected);
   }, [panel, selected, listHeight, virtualizer]);
 
-  const select = (index: number, position = 0) => {
+  // The neighbors of the selected sound are likely to be played next.
+  const [before, after] = [-1, 1].map((step) => {
+    const neighbor = selected === null ? undefined : sampleAt(selected + step);
+    return neighbor?.is_online ? neighbor.id : null;
+  });
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      for (const id of [after, before]) {
+        // Playing the sound tries again, and says so if that fails too.
+        if (id != null) loadAhead(id).catch(() => undefined);
+      }
+    }, REST_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [before, after]);
+
+  const select = (index: number, position = 0, extend = false) => {
     const sample = sampleAt(index);
     // Still loading. The next key press tries again.
     if (!sample) return;
     if (index !== selected) setPanel(null);
+    setNotice(null);
+    if (extend) pickRange(selected ?? index, index);
+    else clearPicked();
     setSelected(index);
     virtualizer.scrollToIndex(index);
     if (sample.is_missing) player.stop();
     else player.play(sample, position);
   };
 
-  const drag = (index: number) => {
-    const sample = sampleAt(index);
-    if (!sample) return;
+  const matchFor = (sample: Sample) =>
+    matchLoops ? matchOf(sample, projectBpm, projectKey) : null;
+
+  /** Downloads what is only online first, and makes a copy that fits the project if there is a match. */
+  const dragSounds = async (samples: Sample[], match: Match | null, onDropped: () => void) => {
+    const online = samples.filter((sample) => sample.is_online);
+    if (online.length === 0 && !match) {
+      await dragFiles(samples, onDropped);
+      return;
+    }
+    const [first] = online;
+    const name = first && online.length === 1 ? first.filename : `${String(online.length)} sounds`;
+    if (first) setNotice(`Downloading ${name}…`);
+    const button = watchMouseButton();
+    try {
+      const originals = await Promise.all(
+        samples.map(async (sample) => {
+          if (!sample.is_online) return sample;
+          const downloaded = await fetchOriginal(sample.id);
+          replace(downloaded);
+          updatePicked([downloaded]);
+          return downloaded;
+        }),
+      );
+      const [loop] = originals;
+      const paths = match && loop ? [await copyOf(loop, match)] : undefined;
+      // Windows would drop the files at once if the button is up already.
+      if (button.isDown()) {
+        setNotice(null);
+        await dragFiles(originals, onDropped, paths);
+      } else if (match) {
+        setNotice("The copy for your project is ready. Drag it again.");
+      } else {
+        setNotice(
+          online.length === 1
+            ? `${name} is ready. Drag it again.`
+            : `${name} are ready. Drag them again.`,
+        );
+      }
+    } finally {
+      button.stop();
+    }
+  };
+
+  const dragOne = (sample: Sample, original = false) => {
     setProblem(null);
     // The press that starts a drag also plays the sound.
     player.stop();
@@ -106,9 +254,75 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
         setProblem(`The sound could not be added to recently used: ${errorMessage(reason)}`);
       });
     };
-    dragFile(sample, remember).catch((reason: unknown) => {
+    dragSounds([sample], original ? null : matchFor(sample), remember).catch((reason: unknown) => {
+      setNotice(null);
       setProblem(`The sound could not be dragged: ${errorMessage(reason)}`);
     });
+  };
+
+  const dragPicked = () => {
+    const found = [...picked.values()].filter((sample) => !sample.is_missing);
+    setProblem(null);
+    player.stop();
+    const remember = () => {
+      recordDrags(found.map(({ id }) => id)).catch((reason: unknown) => {
+        setProblem(`The sounds could not be added to recently used: ${errorMessage(reason)}`);
+      });
+    };
+    dragSounds(found, null, remember).catch((reason: unknown) => {
+      setNotice(null);
+      setProblem(`The sounds could not be dragged: ${errorMessage(reason)}`);
+    });
+  };
+
+  const press = useRowDrag((sample) => {
+    if (picked.has(sample.id)) dragPicked();
+    else dragOne(sample);
+  });
+
+  const showPickedChanged = (changed: Sample[]) => {
+    replace(...changed);
+    updatePicked(changed);
+    onChanged?.();
+  };
+
+  const favoritePicked = (favorite: boolean) => {
+    const changed = [...picked.values()].map((sample) => ({ ...sample, is_favorite: favorite }));
+    setProblem(null);
+    setFavorites([...picked.keys()], favorite)
+      .then(() => {
+        showPickedChanged(changed);
+      })
+      .catch((reason: unknown) => {
+        setProblem(`The favorites could not be saved: ${errorMessage(reason)}`);
+      });
+  };
+
+  const isPicked = (index: number) => {
+    const sample = sampleAt(index);
+    return sample !== undefined && picked.has(sample.id);
+  };
+
+  /** Ctrl and Shift pick several sounds, as in File Explorer. Returns whether that was all. */
+  const pickWithMouse = (index: number, event: MouseEvent) => {
+    const sample = sampleAt(index);
+    if (!sample || event.button !== 0) return false;
+    if (event.shiftKey) {
+      pickRange(selected ?? index, index);
+    } else if (event.ctrlKey) {
+      const others = selected === null ? undefined : sampleAt(selected);
+      if (!toggle(sample, others)) {
+        setSelected(null);
+        return true;
+      }
+    } else {
+      // Pressing a picked sound may start a drag of all of them. A click ends the picking.
+      return picked.size > 1 && picked.has(sample.id) && !isControl(event.target);
+    }
+    player.stop();
+    setPanel(null);
+    setSelected(index);
+    return true;
   };
 
   const showCorrected = (sample: Sample) => {
@@ -116,7 +330,7 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
     onChanged?.();
   };
 
-  const confirmKind = ({ id, category, sub_category }: Sample) => {
+  const saveKind = (id: number, { category, sub_category }: KindOfSample) => {
     setProblem(null);
     correctSample(id, { category, sub_category })
       .then(showCorrected)
@@ -139,7 +353,7 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
       });
   };
 
-  const findSimilar = (sample: Sample, onFindSimilar: Editing["onFindSimilar"]) => {
+  const findSimilar = (sample: Sample) => {
     setProblem(null);
     // Asked first, so that the list stays when this sound cannot be compared yet.
     fetchSamples(`similar=${String(sample.id)}`, 1, 0, new AbortController().signal)
@@ -152,20 +366,28 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
   };
 
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.ctrlKey && event.key === "a" && total && !panel && !isTyping(event.target)) {
+      event.preventDefault();
+      player.stop();
+      pickAll(total);
+      return;
+    }
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.key === "Escape") {
       event.preventDefault();
       player.stop();
       setPanel(null);
+      clearPicked();
       scroller.current?.focus();
       return;
     }
     // The arrow keys choose in a menu, and must not leave a half-finished edit.
     if (!total || panel || event.target instanceof HTMLSelectElement) return;
+    const extend = event.shiftKey && !isTyping(event.target);
     if (event.key === "ArrowDown") {
-      select(selected === null ? 0 : Math.min(selected + 1, total - 1));
+      select(selected === null ? 0 : Math.min(selected + 1, total - 1), 0, extend);
     } else if (event.key === "ArrowUp") {
-      select(Math.max((selected ?? 0) - 1, 0));
+      select(Math.max((selected ?? 0) - 1, 0), 0, extend);
     } else if (event.key === " " && !isControl(event.target) && selected !== null) {
       select(selected);
     } else {
@@ -187,17 +409,19 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
   }, []);
 
   const Row = editing ? SampleRow : SmallRow;
-  const selectedSample = selected === null ? undefined : sampleAt(selected);
+  const selectedSample = selected === null || picked.size > 0 ? undefined : sampleAt(selected);
+  const selectedFolder = selectedSample?.filepath ? folderOf(selectedSample.filepath) : null;
   return (
     <>
       <p role="status" className="px-5 py-3 text-sm text-soft">
-        {error ?? problem ?? summary(total, notCompared, filters)}
+        {error ?? problem ?? notice ?? summary(total, notCompared, filters)}
       </p>
       {total !== 0 && editing && <ListHeader />}
       <div
         ref={scroller}
         role="listbox"
         aria-label="Sounds"
+        aria-multiselectable
         tabIndex={0}
         className="min-h-0 flex-1 overflow-y-auto outline-none [scrollbar-gutter:stable]"
       >
@@ -206,18 +430,27 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
           {rows.map((row) => (
             <div
               key={row.key}
-              className="absolute inset-x-0"
+              className="absolute inset-x-0 select-none"
               style={{ height: row.size, transform: `translateY(${String(row.start)}px)` }}
+              onMouseDownCapture={(event) => {
+                // Otherwise the row would play its sound, which ends the picking.
+                if (pickWithMouse(row.index, event.nativeEvent)) event.stopPropagation();
+              }}
+              onClick={(event) => {
+                const plain = !event.ctrlKey && !event.shiftKey && !isControl(event.target);
+                if (plain && picked.size > 1 && isPicked(row.index)) select(row.index);
+              }}
             >
               <Row
                 sample={sampleAt(row.index)}
-                selected={row.index === selected}
-                progress={player.progress}
+                selected={picked.size > 0 ? isPicked(row.index) : row.index === selected}
+                progress={row.index === selected ? player.progress : undefined}
                 onSelect={(position) => {
                   select(row.index, position);
                 }}
-                onDrag={() => {
-                  drag(row.index);
+                onPress={(event) => {
+                  const sample = sampleAt(row.index);
+                  if (sample && !sample.is_missing && isTauri()) press(sample, event);
                 }}
                 onFavorite={() => {
                   const sample = sampleAt(row.index);
@@ -228,15 +461,74 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
           ))}
         </div>
       </div>
+      {picked.size > 0 && (
+        <div className="relative shrink-0">
+          {editing && panel === "tags" && (
+            <PickedTags
+              sampleIds={[...picked.keys()]}
+              tags={editing.tags}
+              onSaved={(changed) => {
+                showPickedChanged(changed);
+                setPanel(null);
+                scroller.current?.focus();
+              }}
+              onClose={() => {
+                setPanel(null);
+                scroller.current?.focus();
+              }}
+            />
+          )}
+          {editing && panel === "collect" && (
+            <PickedCollect
+              sampleIds={[...picked.keys()]}
+              collections={editing.collections}
+              onChange={editing.onCollect}
+            />
+          )}
+          <PickedBar
+            samples={[...picked.values()]}
+            small={!editing}
+            onDrag={dragPicked}
+            onFavorite={favoritePicked}
+            onPanel={(opened) => {
+              setPanel(panel === opened ? null : opened);
+            }}
+            onClear={() => {
+              setPanel(null);
+              clearPicked();
+            }}
+          />
+        </div>
+      )}
       {selectedSample && !editing && (
-        <SmallPlayerBar
-          sample={selectedSample}
-          projectBpm={projectBpm}
-          player={player}
-          onDrag={() => {
-            if (selected !== null) drag(selected);
-          }}
-        />
+        <div className="relative shrink-0">
+          {panel === "tags" && (
+            <KindMenu
+              sample={selectedSample}
+              onPick={(kind) => {
+                saveKind(selectedSample.id, kind);
+                setPanel(null);
+                scroller.current?.focus();
+              }}
+            />
+          )}
+          <SmallPlayerBar
+            sample={selectedSample}
+            projectBpm={projectBpm}
+            player={player}
+            match={matchFor(selectedSample)}
+            onDrag={(original) => {
+              dragOne(selectedSample, original);
+            }}
+            onFindSimilar={() => {
+              findSimilar(selectedSample);
+            }}
+            pickingKind={panel === "tags"}
+            onPickKind={() => {
+              setPanel(panel === "tags" ? null : "tags");
+            }}
+          />
+        </div>
       )}
       {selectedSample && editing && panel === "tags" && (
         <TagEditor
@@ -272,11 +564,16 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
             sample={selectedSample}
             projectBpm={projectBpm}
             player={player}
-            onDrag={() => {
-              if (selected !== null) drag(selected);
+            match={matchFor(selectedSample)}
+            onDrag={(original) => {
+              dragOne(selectedSample, original);
             }}
             onFindSimilar={() => {
-              findSimilar(selectedSample, editing.onFindSimilar);
+              findSimilar(selectedSample);
+            }}
+            folder={selectedFolder}
+            onShowFolder={() => {
+              if (selectedFolder !== null) editing.onShowFolder(selectedFolder);
             }}
             onEdit={() => {
               setPanel(panel === "tags" ? null : "tags");
@@ -284,8 +581,11 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
             onCollect={() => {
               setPanel(panel === "collect" ? null : "collect");
             }}
+            onMakeKit={() => {
+              editing.onMakeKit(selectedSample);
+            }}
             onConfirmKind={() => {
-              confirmKind(selectedSample);
+              saveKind(selectedSample.id, selectedSample);
             }}
           />
         </div>
@@ -296,6 +596,10 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
 
 function isControl(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("input, button, summary") !== null;
+}
+
+function isTyping(target: EventTarget | null): boolean {
+  return target instanceof HTMLInputElement;
 }
 
 function summary(total: number | null, notCompared: number, filters: string): string {

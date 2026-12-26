@@ -1,27 +1,17 @@
 """Measures how loud a sound is and how much silence surrounds it."""
 
 import math
-from dataclasses import dataclass
 
 import numpy as np
 import pyloudnorm
 
 from app.analysis.audio import Audio
+from app.analysis.results import Levels
 
 SILENCE_DB = -60
 # The loudness standard measures in blocks of this length.
 BLOCK_SECONDS = 0.4
 MAX_LOUDNESS_CHANNELS = 5
-
-
-@dataclass(frozen=True)
-class Levels:
-    """Values are empty for a silent file."""
-
-    peak_db: float | None
-    loudness: float | None
-    leading_silence_ms: int | None
-    trailing_silence_ms: int | None
 
 
 def measure_levels(audio: Audio) -> Levels:

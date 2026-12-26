@@ -1,8 +1,11 @@
-import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
-import { type Credit, fetchCredits, type Sample } from "../api/client";
+import { type Credit, errorMessage, fetchCredits, reportSample, type Sample } from "../api/client";
+import { goesInKit } from "../kit/slots";
+import { describeMatch, type Match } from "../project/match";
 import { ClickableWaveform } from "./ClickableWaveform";
+import { DragButton } from "./DragButton";
 import { kindColor } from "./kinds";
+import { nameOf } from "../folders/paths";
 import { PlayButton } from "./PlayButton";
 import { formatDuration } from "./timeScale";
 import type { Player } from "./usePlayer";
@@ -11,10 +14,16 @@ interface Props {
   sample: Sample;
   projectBpm: number | null;
   player: Player;
-  onDrag: () => void;
+  /** What changes when the loop is dragged. Null drags the original. */
+  match: Match | null;
+  onDrag: (original: boolean) => void;
   onFindSimilar: () => void;
+  /** Null for a sound that is only online. */
+  folder: string | null;
+  onShowFolder: () => void;
   onEdit: () => void;
   onCollect: () => void;
+  onMakeKit: () => void;
   /** The user says that the unsure kind is right. */
   onConfirmKind: () => void;
 }
@@ -33,10 +42,14 @@ export function PlayerBar({
   sample,
   projectBpm,
   player,
+  match,
   onDrag,
   onFindSimilar,
+  folder,
+  onShowFolder,
   onEdit,
   onCollect,
+  onMakeKit,
   onConfirmKind,
 }: Props) {
   const license = useLicense(sample.id);
@@ -49,23 +62,47 @@ export function PlayerBar({
     >
       <PlayButton sample={sample} player={player} className="size-14" />
       <div className="min-w-0 flex-2 text-sm text-soft">
-        <h2 className="truncate text-xl font-bold text-ink" title={sample.filepath}>
+        <h2 className="truncate text-xl font-bold text-ink" title={sample.filepath ?? undefined}>
           {sample.filename}
         </h2>
+        {/* Always two lines that never wrap. If the bar grew when a sound is pressed, it would cover
+            the last rows, and one of those could not be dragged. */}
         <p className="truncate">
           {TYPE_NAMES[sample.sample_type]}
-          {formatDuration(sample.duration_ms)} · {previewSpeed(sample, projectBpm)}
-          <span>{license}</span>
+          {formatDuration(sample.duration_ms)}
+          {previewSpeed(sample, match, projectBpm)}
+          {sample.category === null && (
+            <>
+              {" · "}
+              <span>{UNTAGGED_REASONS[sample.analysis_status]}</span>
+            </>
+          )}
+          {sample.category_unsure && (
+            <span>
+              {" · "}Not sure this is {sample.sub_category ?? sample.category}.{" "}
+              <button onClick={onConfirmKind} className="underline">
+                Yes, it is
+              </button>
+            </span>
+          )}
         </p>
-        {sample.category === null && <p>{UNTAGGED_REASONS[sample.analysis_status]}</p>}
-        {sample.category_unsure && (
-          <p>
-            Not sure this is {sample.sub_category ?? sample.category}.{" "}
-            <button onClick={onConfirmKind} className="underline">
-              Yes, it is
-            </button>
-          </p>
-        )}
+        <p className="truncate">
+          {folder !== null && (
+            <>
+              in{" "}
+              <button
+                onClick={onShowFolder}
+                aria-label={`Show the folder ${nameOf(folder)}`}
+                title="Show this folder"
+                className="underline hover:text-ink"
+              >
+                {nameOf(folder)}
+              </button>
+              {" · "}
+            </>
+          )}
+          <span>{license || "\u00a0"}</span>
+        </p>
         <div className="mt-1.5 flex gap-1.5">
           <button onClick={onFindSimilar} className={ACTION}>
             Find similar
@@ -76,10 +113,22 @@ export function PlayerBar({
           <button onClick={onCollect} className={ACTION}>
             Collect
           </button>
+          {sample.is_online && <ReportButton key={sample.id} sampleId={sample.id} />}
+          {goesInKit(sample) && (
+            <button onClick={onMakeKit} className={`${ACTION} max-[800px]:hidden`}>
+              Make a kit
+            </button>
+          )}
         </div>
-        {player.failed && <p className="text-red-400">This sound could not be played.</p>}
+        {player.failed && (
+          <p className="text-red-400">
+            {sample.is_online
+              ? "This sound could not be downloaded. Are you online?"
+              : "This sound could not be played."}
+          </p>
+        )}
       </div>
-      <div className="relative h-14 min-w-0 flex-1 max-[900px]:hidden">
+      <div className="relative h-14 min-w-0 flex-1 max-[990px]:hidden">
         <ClickableWaveform
           sampleId={sample.id}
           color={color}
@@ -89,28 +138,74 @@ export function PlayerBar({
           }}
         />
       </div>
-      {isTauri() && (
-        <div
-          draggable
-          onDragStart={(event) => {
-            event.preventDefault();
-            onDrag();
+      <div className="flex flex-col gap-1.5">
+        <DragButton
+          onDrag={() => {
+            onDrag(false);
           }}
-          className="flex h-14 shrink-0 cursor-grab items-center rounded-xl px-5 font-bold text-window"
-          style={{ backgroundColor: color }}
+          className="h-14 flex-col rounded-xl px-5 font-bold text-window"
+          color={color}
         >
-          Drag into FL Studio
-        </div>
-      )}
+          {/* In the usual window, the buttons need the room of the last words. */}
+          <span>
+            Drag<span className="max-[1120px]:hidden"> into your project</span>
+          </span>
+          {match && (
+            <span className="text-xs font-semibold">at {describeMatch(match, projectBpm)}</span>
+          )}
+        </DragButton>
+        {/* In a narrower window it would cover the buttons for editing. */}
+        {match && (
+          <DragButton
+            title="Your own file, without any change"
+            onDrag={() => {
+              onDrag(true);
+            }}
+            className="h-7 rounded-lg bg-raised text-sm hover:bg-selected max-[840px]:hidden"
+          >
+            Original
+          </DragButton>
+        )}
+      </div>
     </footer>
   );
 }
 
-function previewSpeed({ sample_type, bpm }: Sample, projectBpm: number | null): string {
+/** Opens a web form, for a sound that has the wrong license or should not be in the library. */
+function ReportButton({ sampleId }: { sampleId: number }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  return (
+    <>
+      <button
+        onClick={() => {
+          reportSample(sampleId).catch((error: unknown) => {
+            setProblem(errorMessage(error));
+          });
+        }}
+        title="Opens a web page to say what is wrong with this sound"
+        className={ACTION}
+      >
+        Report
+      </button>
+      {problem && (
+        <p role="alert" className="self-center text-red-400">
+          {problem}
+        </p>
+      )}
+    </>
+  );
+}
+
+function previewSpeed(
+  { sample_type, bpm }: Sample,
+  match: Match | null,
+  projectBpm: number | null,
+): string {
+  if (match) return ` · Previewing at ${describeMatch(match, projectBpm)}`;
   if (sample_type !== "loop" || projectBpm === null) return "";
   return bpm
-    ? `Previewing at ${String(projectBpm)} BPM · `
-    : "BPM unknown, plays at its own speed · ";
+    ? ` · Previewing at ${String(projectBpm)} BPM`
+    : " · BPM unknown, plays at its own speed";
 }
 
 function useLicense(sampleId: number): string {

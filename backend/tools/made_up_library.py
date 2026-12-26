@@ -1,8 +1,10 @@
 """Fills an empty database with made-up sounds, to measure speed without a real library."""
 
+import os
 import random
 import sqlite3
 from itertools import accumulate, batched
+from pathlib import Path
 
 import numpy as np
 
@@ -26,6 +28,7 @@ LICENSES = ("CC0-1.0", "CC-BY-3.0", "CC-BY-4.0")
 SYLLABLES = ("ba", "cor", "dus", "el", "fi", "gran", "hol", "ka", "lo", "mi", "nor", "pu", "ty")
 TAG_COUNT = 5000
 BATCH_SIZE = 5000
+FOLDER = f"D:{os.sep}Sounds"
 
 
 def fill(connection: sqlite3.Connection, sample_count: int) -> None:
@@ -35,6 +38,7 @@ def fill(connection: sqlite3.Connection, sample_count: int) -> None:
     # As in real collections, a few tags are on many sounds and most are on almost none.
     tag_weights = list(accumulate(1 / rank for rank in range(1, len(tags) + 1)))
     with connection:
+        connection.execute("INSERT INTO imports (folder, status) VALUES (?, 'finished')", (FOLDER,))
         connection.executemany(
             "INSERT INTO tags (id, name) VALUES (?, ?)", enumerate(tags, start=1)
         )
@@ -75,7 +79,7 @@ def _add_batch(
             (sample_id, f"{sample_id:064x}", filename, rng.randint(100, 20_000), 44_100, 2, 1000)
         )
         locations.append(
-            (sample_id, f"D:\\Sounds\\Pack {sample_id % 300}\\{sample_id}\\{filename}")
+            (sample_id, str(Path(FOLDER, f"Pack {sample_id % 300}", str(sample_id), filename)))
         )
         sources.append(
             (sample_id, " ".join(rng.choices(tags, k=2)), filename, rng.choice(LICENSES))

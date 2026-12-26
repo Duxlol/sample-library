@@ -1,4 +1,4 @@
-import { isTauri } from "@tauri-apps/api/core";
+import type { PointerEvent } from "react";
 import type { Sample } from "../api/client";
 import { ClickableWaveform } from "./ClickableWaveform";
 import { FavoriteButton } from "./FavoriteButton";
@@ -8,10 +8,12 @@ import { percent, timePosition } from "./timeScale";
 export interface RowProps {
   sample: Sample | undefined;
   selected: boolean;
-  progress: () => number;
+  /** Left out when another sound is playing. */
+  progress: (() => number) | undefined;
   /** Also plays the sound, from this position (0 to 1) or from its start. */
   onSelect: (position?: number) => void;
-  onDrag: () => void;
+  /** The start of a click or a drag. */
+  onPress: (event: PointerEvent) => void;
   onFavorite: () => void;
 }
 
@@ -19,7 +21,7 @@ export interface RowProps {
 export const COLUMNS =
   "grid grid-cols-[6.5rem_minmax(0,2fr)_minmax(0,3fr)_3rem_3.5rem_1.5rem] max-[900px]:grid-cols-[6.5rem_minmax(0,1fr)_3rem_3rem_3.5rem_1.5rem] items-center gap-3 px-5";
 
-export function SampleRow({ sample, selected, progress, onSelect, onDrag, onFavorite }: RowProps) {
+export function SampleRow({ sample, selected, progress, onSelect, onPress, onFavorite }: RowProps) {
   if (!sample) return <div className="h-full border-b border-line" />;
   const color = kindColor(sample.category);
   return (
@@ -29,13 +31,8 @@ export function SampleRow({ sample, selected, progress, onSelect, onDrag, onFavo
       onMouseDown={() => {
         onSelect();
       }}
-      draggable={isTauri() && !sample.is_missing}
-      onDragStart={(event) => {
-        // The browser's own drag cannot carry a real file.
-        event.preventDefault();
-        onDrag();
-      }}
-      className={`${COLUMNS} h-full border-b border-line ${
+      onPointerDown={onPress}
+      className={`${COLUMNS} h-full select-none border-b border-line ${
         selected ? "bg-selected" : "hover:bg-raised"
       } ${sample.is_missing ? "opacity-50" : ""}`}
     >
@@ -50,7 +47,7 @@ export function SampleRow({ sample, selected, progress, onSelect, onDrag, onFavo
       ) : (
         <span className="truncate px-2.5 text-sm text-dim">{untaggedLabel(sample)}</span>
       )}
-      <span className="truncate font-semibold" title={sample.filepath}>
+      <span className="truncate font-semibold" title={sample.filepath ?? undefined}>
         {sample.filename}
       </span>
       {sample.is_missing ? (
@@ -60,7 +57,7 @@ export function SampleRow({ sample, selected, progress, onSelect, onDrag, onFavo
           <ClickableWaveform
             sampleId={sample.id}
             color={color}
-            progress={selected ? progress : undefined}
+            progress={progress}
             onPlayFrom={onSelect}
           />
         </div>

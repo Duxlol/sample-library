@@ -8,6 +8,7 @@ import tempfile
 import time
 from contextlib import closing
 from typing import NamedTuple
+from urllib.parse import quote
 
 from fastapi.testclient import TestClient
 
@@ -15,10 +16,11 @@ from app.db.database import connect, migrate
 from app.main import app
 from app.search.words import index_outdated
 from app.settings import database_path
-from tools.made_up_library import fill
+from tools.made_up_library import FOLDER, fill
 
 DEFAULT_SAMPLES = 80_000
 ROUNDS = 40
+PACK = os.path.join(FOLDER, "Pack 7")  # noqa: PTH118
 WORDS = ("kick", "sna", "pad dus", "b", "nothing-like-it", "kick&category=Drums")
 FILTERS = (
     "category=Drums",
@@ -50,6 +52,11 @@ def cases(sample_count: int) -> list[Case]:
         ),
         Case("Filters", 100, [f"/api/samples?{picked}" for picked in FILTERS]),
         Case("Filters, end of the list", 100, ["/api/samples?category=Drums&offset=25000"]),
+        Case("Folder", 100, [f"/api/samples?folder={quote(PACK)}"]),
+        Case("List of folders", 300, ["/api/folders", f"/api/folders?path={quote(PACK)}"]),
+        Case("Newest first", 100, ["/api/samples?sort=newest"]),
+        Case("Sorted by BPM", 100, ["/api/samples?sort=bpm"]),
+        Case("Shuffled", 100, ["/api/samples?sort=random&seed=7"]),
         Case("Counts", 300, [f"/api/samples/counts?{picked}" for picked in FILTERS]),
         Case("Counts with words", 300, [f"/api/samples/counts?q={words}" for words in WORDS]),
         Case("Counts, no filters", 300, ["/api/samples/counts"]),
@@ -57,6 +64,7 @@ def cases(sample_count: int) -> list[Case]:
         Case("Tag counts with words", 300, [f"/api/samples/tag-counts?q={w}" for w in WORDS]),
         Case("Similar sounds", 200, ["/api/samples/1/similar", "/api/samples/9/similar"]),
         Case("Similar, with filters", 200, [f"/api/samples/7/similar?{f}" for f in FILTERS]),
+        Case("New kit", 300, ["/api/kits/new", "/api/kits/new?project_key=A%20minor"]),
         Case("Tag counts, no filters", 300, ["/api/samples/tag-counts"]),
     ]
 
