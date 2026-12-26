@@ -57,6 +57,7 @@ def cases(sample_count: int) -> list[Case]:
         Case("Tag counts with words", 300, [f"/api/samples/tag-counts?q={w}" for w in WORDS]),
         Case("Similar sounds", 200, ["/api/samples/1/similar", "/api/samples/9/similar"]),
         Case("Similar, with filters", 200, [f"/api/samples/7/similar?{f}" for f in FILTERS]),
+        Case("New kit", 300, ["/api/kits/new", "/api/kits/new?project_key=A%20minor"]),
         Case("Tag counts, no filters", 300, ["/api/samples/tag-counts"]),
     ]
 

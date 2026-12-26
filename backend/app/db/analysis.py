@@ -5,10 +5,9 @@ from typing import NamedTuple
 
 import numpy as np
 
-from app.analysis.analyze import ANALYSIS_VERSION, SAME_AUDIO_VERSION, Analysis, Tags
 from app.analysis.classify import Vectors
-from app.analysis.key import Key
 from app.analysis.model_files import MODEL_ID
+from app.analysis.results import ANALYSIS_VERSION, SAME_AUDIO_VERSION, Analysis, Key, Tags
 
 # A sound whose files are all missing waits until one of them returns.
 IS_WAITING = """

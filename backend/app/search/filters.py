@@ -160,7 +160,7 @@ def matching(filters: Filters) -> Condition:
     if filters.project_bpm is not None:
         conditions.append(_fits_tempo(filters.project_bpm))
     if filters.project_key is not None:
-        fits, values = _one_of(KEY, _related_keys(filters.project_key))
+        fits, values = _one_of(KEY, related_keys(filters.project_key))
         conditions.append((f"({KEY}) IS NULL OR {fits}", values))
     return (
         " AND ".join(f"({sql})" for sql, _ in conditions),
@@ -195,7 +195,7 @@ def _fits_tempo(project_bpm: float) -> Condition:
     return f"{condition} OR {in_range}", list(limits)
 
 
-def _related_keys(key: str) -> list[str]:
+def related_keys(key: str) -> list[str]:
     """Return the keys that share at least six of their seven notes with this one."""
     pitches = get_args(KeyRoot)
     root, mode = key.split(" ")

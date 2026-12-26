@@ -5,6 +5,7 @@ export type SampleDetails = components["schemas"]["SampleDetails"];
 export type Correction = Partial<components["schemas"]["Correction"]>;
 export type SamplePage = components["schemas"]["SamplePage"] &
   Partial<components["schemas"]["RankedPage"]>;
+export type KitPiece = components["schemas"]["KitPiece"];
 export type Collection = components["schemas"]["Collection"];
 export type CopyReport = components["schemas"]["CopyReport"];
 export type Credit = components["schemas"]["Credit"];
@@ -77,6 +78,18 @@ export async function setFavorite(sampleId: number, favorite: boolean) {
 /** Remembers that the sound was dragged out of the app just now. */
 export async function recordDrag(sampleId: number) {
   await request(`/api/samples/${String(sampleId)}/drags`, { method: "POST" });
+}
+
+/** Picks sounds that go together. `skip` are only used if there is nothing else. */
+export async function fetchNewKit(keep: number[], skip: number[], projectKey: string) {
+  const params = new URLSearchParams();
+  for (const id of keep) params.append("keep", String(id));
+  for (const id of skip) params.append("skip", String(id));
+  if (projectKey) params.set("project_key", projectKey);
+  const { pieces } = await fetchJson<components["schemas"]["Kit"]>(
+    `/api/kits/new?${params.toString()}`,
+  );
+  return pieces;
 }
 
 export function fetchCollections() {

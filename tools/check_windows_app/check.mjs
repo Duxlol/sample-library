@@ -5,15 +5,22 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { printStartTimes } from "./steps.mjs";
 import { connect } from "./window.mjs";
 
 const [appFolder, soundFolder, screenshotFolder] = process.argv.slice(2);
 const LONGEST_PATH = 259;
+// A little longer than STAY_AWAKE in sleep.rs.
+const UNTIL_ASLEEP = 40_000;
 addLongPaths();
 const sounds = readdirSync(soundFolder, { recursive: true })
   .map((name) => path.join(soundFolder, name))
   .filter((file) => path.extname(file) && file.length <= LONGEST_PATH)
   .sort((a, b) => (path.basename(a) < path.basename(b) ? -1 : 1));
+// In a folder of its own, because sounds from several packs can be dragged together.
+const otherSound = path.join(`${soundFolder} 2`, "From Another Pack.wav");
+mkdirSync(path.dirname(otherSound));
+writeSound(otherSound, 3);
 const allSounds = `${sounds.length} sounds`;
 mkdirSync(screenshotFolder, { recursive: true });
 
@@ -23,16 +30,19 @@ function addLongPaths() {
   const longest = `${start}${"x".repeat(LONGEST_PATH - start.length - 4)}.wav`;
   const tooLong = path.join(soundFolder, "y".repeat(150), `Too Long ${"y".repeat(100)}.wav`);
   mkdirSync(path.dirname(tooLong));
-  // The app shows identical files once, so each copy ends in a different byte.
-  const sound = readFileSync(path.join(soundFolder, "HiHat Closed.wav"));
-  for (const [index, file] of [longest, tooLong].entries()) {
-    sound[sound.length - 1] = index + 1;
-    writeFileSync(file, sound);
-  }
+  writeSound(longest, 1);
+  writeSound(tooLong, 2);
 }
 
-function startApp() {
-  const started = spawn(path.join(appFolder, "Klank.exe"), {
+/** The app shows identical files once, so each copy needs a different last byte. */
+function writeSound(file, lastByte) {
+  const sound = readFileSync(path.join(soundFolder, "HiHat Closed.wav"));
+  sound[sound.length - 1] = lastByte;
+  writeFileSync(file, sound);
+}
+
+function startApp(...options) {
+  const started = spawn(path.join(appFolder, "Klank.exe"), options, {
     stdio: ["ignore", "inherit", "inherit"],
   });
   started.on("exit", (code) => console.log("The app ended with code", code));
@@ -73,6 +83,67 @@ function backendIsRunning() {
   return paths.includes(path.join("Klank", "backend"));
 }
 
+function closeWindow() {
+  const close = `if (-not (Get-Process -Id ${app.pid}).CloseMainWindow()) { exit 1 }`;
+  execFileSync("powershell", ["-NoProfile", "-Command", close]);
+}
+
+/** Opens the app while it runs. That shows its window, and the second copy ends. */
+async function openAgain() {
+  const second = startApp();
+  await waitFor("the second copy to end", () => second.exitCode !== null);
+  await waitFor("the full window to come back", () => hasVisibleWindow() && appIsInFront());
+}
+
+/** Whether the full or the small window is on the screen. The app also has helper windows without a title. */
+function hasVisibleWindow() {
+  const script = `Add-Type -Namespace Native -Name Windows -MemberDefinition '
+      delegate bool Visit(IntPtr window, IntPtr extra);
+      [DllImport("user32.dll")] static extern bool EnumWindows(Visit visit, IntPtr extra);
+      [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+      [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, System.Text.StringBuilder text, int length);
+      public static int Count(uint app) {
+        int count = 0;
+        EnumWindows((window, extra) => {
+          uint process;
+          GetWindowThreadProcessId(window, out process);
+          var title = new System.Text.StringBuilder(200);
+          GetWindowText(window, title, 200);
+          if (process == app && IsWindowVisible(window) && title.ToString().StartsWith("Klank")) count++;
+          return true;
+        }, IntPtr.Zero);
+        return count;
+      }'
+    [Native.Windows]::Count(${app.pid})`;
+  return Number(execFileSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" })) > 0;
+}
+
+/** The memory of the app, its windows and its backend, that other programs cannot use. Task Manager shows this too. */
+function memoryInMegabytes() {
+  const script = `$all = Get-CimInstance Win32_Process
+    $ids = @(${app.pid})
+    do { $count = $ids.Count; $ids = @(${app.pid}) + @($all | Where-Object { $ids -contains $_.ParentProcessId } | ForEach-Object ProcessId) } while ($ids.Count -ne $count)
+    $used = Get-CimInstance Win32_PerfRawData_PerfProc_Process | Where-Object { $ids -contains $_.IDProcess }
+    [Math]::Round(($used | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB)`;
+  return Number(execFileSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" }));
+}
+
+/** What Windows starts when the person signs in. An administrator's choice is kept elsewhere. */
+function startedWithWindows() {
+  const script = `foreach ($root in 'HKCU:', 'HKLM:') {
+    (Get-ItemProperty "$root\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" -ErrorAction SilentlyContinue).Klank }`;
+  return execFileSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" }).trim();
+}
+
+/** Turns a switch in the settings on or off. */
+async function flip(label, on) {
+  const state = `document.querySelector("[role=switch][aria-label='${label}']")?.ariaChecked`;
+  await waitFor(`the switch "${label}"`, async () => (await window.evaluate(state)) === String(!on));
+  await window.evaluate(`document.querySelector("[role=switch][aria-label='${label}']").click()`);
+  await waitFor(`"${label}" to change`, async () => (await window.evaluate(state)) === String(on));
+}
+
 async function waitFor(what, check, seconds = 40) {
   const deadline = Date.now() + seconds * 1000;
   while (Date.now() < deadline) {
@@ -84,12 +155,30 @@ async function waitFor(what, check, seconds = 40) {
 
 const dragScript = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(import.meta.dirname, "drag.ps1")];
 
-/** Drags a row onto another window. Returns the path of the file that landed, or null. */
-async function dragRow(index, ...options) {
+/** Makes the next drag of a row take these files instead, whatever the row is. */
+function dragInstead(files) {
+  return window.evaluate(`addEventListener("dragstart", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const { invoke, transformCallback } = __TAURI_INTERNALS__;
+    invoke("plugin:drag|start_drag", {
+      item: ${JSON.stringify(files)},
+      image: document.createElement("canvas").toDataURL("image/png"),
+      onEvent: "__CHANNEL__:" + transformCallback(() => {}),
+    });
+  }, { capture: true, once: true })`);
+}
+
+function dragRow(index, ...options) {
+  return drag("[role=option]", index, ...options);
+}
+
+/** Drags an element onto another window. Returns the path of the file that landed, one per line, or null. */
+async function drag(selector, index, ...options) {
   const { x, y } = await window.evaluate(`(() => {
-    const row = document.querySelectorAll("[role=option]")[${index}];
-    row.scrollIntoView({ block: "nearest" });
-    const { left, top, height } = row.getBoundingClientRect();
+    const element = document.querySelectorAll("${selector}")[${index}];
+    element.scrollIntoView({ block: "nearest" });
+    const { left, top, height } = element.getBoundingClientRect();
     return { x: Math.round(left + 40), y: Math.round(top + height / 2) };
   })()`);
   const dropLog = path.join(screenshotFolder, "dropped.txt");
@@ -99,6 +188,66 @@ async function dragRow(index, ...options) {
     { stdio: "inherit" },
   );
   return existsSync(dropLog) ? readFileSync(dropLog, "utf8").replace("\ufeff", "").trim() : null;
+}
+
+/** Makes a kit of four sounds in different formats, plays it and drags it out. */
+async function checkKit() {
+  // Tagging is off here, so the sounds are given their kinds by hand.
+  const kinds = {
+    "Kick Deep.wav": ["Drums", "Kick"],
+    "Snare Dusty.flac": ["Drums", "Snare"],
+    "HiHat Closed.wav": ["Drums", "Hi-Hat"],
+    "Bass Loop 120bpm Am.mp3": ["Bass", "Synth Bass"],
+  };
+  const files = Object.keys(kinds);
+  await window.evaluate(`(async () => {
+    const { origin } = new URL(performance.getEntriesByType("resource")
+      .find(({ name }) => name.includes("/api/")).name);
+    const { items } = await (await fetch(origin + "/api/samples")).json();
+    for (const [filename, [category, sub_category]] of Object.entries(${JSON.stringify(kinds)})) {
+      const { id } = items.find((item) => item.filename === filename);
+      await fetch(origin + "/api/samples/" + id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category, sub_category }),
+      });
+    }
+    document.body.dataset.tagged = "yes";
+  })(); true`);
+  await waitFor("the kinds to be saved", () => window.evaluate(`document.body.dataset.tagged === "yes"`));
+
+  await window.click("Kit maker");
+  await waitFor("a kit of these sounds", async () => {
+    const shown = await Promise.all(files.map((file) => window.shows(file)));
+    return shown.every(Boolean);
+  });
+  // Shows that WebView2 can read all of these formats, and that the beat is not silent.
+  await window.evaluate(`{
+    const { startRendering } = OfflineAudioContext.prototype;
+    OfflineAudioContext.prototype.startRendering = async function () {
+      const audio = await startRendering.call(this);
+      if (audio.getChannelData(0).some((value) => value > 0.1)) document.body.dataset.beat = "yes";
+      return audio;
+    };
+    document.querySelector("[aria-label='Play the kit']").click();
+  }`);
+  await waitFor("the kit to play", () =>
+    window.evaluate(`document.body.dataset.beat === "yes" &&
+      document.querySelector("[aria-label='Stop the kit']") !== null`),
+  );
+  await window.screenshot(path.join(screenshotFolder, "7-kit.png"));
+
+  const expected = files.map((file) => path.join(soundFolder, file));
+  const landed = (await drag("footer [draggable]", 0))?.split(/\r?\n/);
+  if (landed?.join() !== expected.join()) throw new Error(`Dragging the kit gave ${landed}`);
+  if (await window.evaluate(`document.querySelector("[aria-label='Stop the kit']") !== null`)) {
+    throw new Error("Dragging the kit did not stop it");
+  }
+  await window.click("Close");
+  await waitFor("the sounds after closing the kit maker", () =>
+    window.evaluate(`document.querySelector("[role=option] [title]") !== null`),
+  );
+  console.log("ok: a kit is made, played and dragged into another window");
 }
 
 /** The folders where Windows programs usually leave their files. */
@@ -125,13 +274,13 @@ async function copyThroughCollection() {
     window.evaluate(`document.querySelector("[aria-label='Add to collection'] :checked") !== null`),
   );
   await clickWhenShown("Collections");
-  await clickWhenShown("Copy to FL Studio folder");
+  await clickWhenShown("Copy to a folder");
   await waitFor("the folder in Documents", () => window.shows("Copies the sounds to"));
   await window.click("Copy");
   await waitFor("the copy to end", () => window.shows("1 sound copied."));
   await window.screenshot(path.join(screenshotFolder, "4-fl-studio-folder.png"));
   await window.click("Open folder");
-  return window.evaluate(`document.querySelector("[aria-label='Copy to FL Studio folder'] strong").innerText`);
+  return window.evaluate(`document.querySelector("[aria-label='Copy to a folder'] strong").innerText`);
 }
 
 function selectedInExplorer() {
@@ -146,6 +295,7 @@ let app = startApp();
 let window = await connect();
 try {
   await waitFor("the empty library", () => window.shows("Add your first folder of sounds"));
+  printStartTimes(appFolder);
 
   await window.click("Choose a folder");
   // A slow machine takes a while to open it, and keys typed before that are lost.
@@ -206,6 +356,13 @@ try {
   if ((await dragRow(0, "-Cancel")) !== null) throw new Error("Esc did not cancel the drag");
   if ((await dragRow(0)) === null) throw new Error("Dragging after Esc did not work");
   console.log("ok: Esc cancels a drag, and the next one works");
+  const together = [sounds[0], otherSound];
+  await dragInstead(together);
+  const landedTogether = (await dragRow(0))?.split(/\r?\n/);
+  if (landedTogether?.join() !== together.join()) {
+    throw new Error(`Dragging ${together} gave ${landedTogether}`);
+  }
+  console.log("ok: files from two folders can be dragged together");
   await waitFor("every finished drag, but not the cancelled one, to be remembered", () =>
     window.evaluate(`performance.getEntriesByType("resource")
       .filter(({ name, responseStatus }) => name.endsWith("/drags") && responseStatus === 204)
@@ -226,6 +383,8 @@ try {
   );
   await window.press("ArrowDown");
   console.log("ok: finished drags are remembered as recently used");
+  await checkKit();
+  await window.press("ArrowDown");
 
   const otherProgram = spawn("notepad.exe");
   await waitFor("another program to come in front", () => !appIsInFront());
@@ -242,7 +401,7 @@ try {
   sendKeys("^a{BACKSPACE}");
   await waitFor("all sounds in the small window again", () => window.shows(allSounds));
   await window.press("ArrowDown");
-  await waitFor("the first sound in the small window", () => window.shows("Plays at its own speed"));
+  await waitFor("the first sound in the small window", () => window.shows("Find similar"));
   await window.screenshot(path.join(screenshotFolder, "3-small.png"));
   // Unlike a sound that ends by itself, stopping one calls this.
   await window.evaluate(`{
@@ -302,13 +461,55 @@ try {
   await waitFor("File Explorer to show the folder", () => selectedInExplorer() === flFolder);
   console.log("ok: copied a collection to the FL Studio folder:", path.join(flFolder, "Night drive", copies[0]));
 
-  // Only the full window closes the app, so the small one is put away first.
+  // Closing means the full window here, so the small one is put away first.
   if (!appIsInFront()) sendKeys("^%l");
   await waitFor("the small window to be in front", appIsInFront);
   sendKeys("^%l");
   await waitFor("the small window to be hidden", () => !appIsInFront());
-  const close = `if (-not (Get-Process -Id ${app.pid}).CloseMainWindow()) { exit 1 }`;
-  execFileSync("powershell", ["-NoProfile", "-Command", close]);
+  await sleep(UNTIL_ASLEEP);
+  const memoryWhileOpen = memoryInMegabytes();
+  console.log("Memory with the window open:", memoryWhileOpen, "MB");
+  // The sleeping window has to know about this when it is shown.
+  await window.evaluate(`localStorage.setItem("project BPM", "97")`);
+  sendKeys("^%l");
+  await waitFor("the sleeping small window to come back", appIsInFront);
+  await waitFor("the new project BPM in the small window", () =>
+    smallWindow.evaluate(`document.querySelector('[aria-label="Project BPM"]')?.value === "97"
+      || document.body.innerText.includes("97 BPM")`),
+  );
+  sendKeys("^%l");
+  await waitFor("the small window to be hidden after its sleep", () => !appIsInFront());
+  closeWindow();
+  await waitFor("the note that the app keeps running", () => titleInFront() === "Klank is still running");
+  sendKeys("{ENTER}");
+  await waitFor("every window to be hidden", () => !hasVisibleWindow());
+  await sleep(UNTIL_ASLEEP);
+  const memoryWhileHidden = memoryInMegabytes();
+  console.log("Memory next to the clock:", memoryWhileHidden, "MB");
+  if (memoryWhileHidden >= memoryWhileOpen) throw new Error("The hidden window did not give memory back");
+  if (app.exitCode !== null || !backendIsRunning()) throw new Error("The app did not keep running");
+  sendKeys("^%l");
+  await waitFor("the hotkey to work without the full window", appIsInFront);
+  sendKeys("^%l");
+  await waitFor("the small window to be hidden again", () => !hasVisibleWindow());
+  await openAgain();
+  await waitFor("the library in the window that slept", () => window.shows(allSounds));
+  closeWindow();
+  await waitFor("the window to be hidden without a note", () => !hasVisibleWindow());
+  await openAgain();
+  console.log("ok: the app keeps running, and opening it again shows its window");
+
+  await window.click("Settings");
+  await flip("Start Klank with Windows", true);
+  if (!/Klank\.exe"? --hidden$/.test(startedWithWindows())) {
+    throw new Error(`Windows would start ${startedWithWindows()}`);
+  }
+  await flip("Start Klank with Windows", false);
+  if (startedWithWindows()) throw new Error("Windows would still start the app");
+  console.log("ok: the app can start with Windows, and stop doing so");
+
+  await flip("Keep running when I close the window", false);
+  closeWindow();
   await waitFor("the app to close", () => app.exitCode !== null);
   await waitFor("the backend to close", () => !backendIsRunning(), 15);
   console.log("ok: closing the window closes the backend");
@@ -319,10 +520,34 @@ try {
   await window.click("Settings");
   await waitFor("the saved hotkey", () => window.shows("Ctrl+Alt+L"));
   console.log("ok: the library is still there after a restart");
+  printStartTimes(appFolder);
 
   app.kill();
   await waitFor("the backend to close", () => !backendIsRunning(), 15);
   console.log("ok: a crash of the window closes the backend too");
+
+  writeFileSync(path.join(appFolder, "data", "keep-running.txt"), "yes");
+  app = startApp("--hidden");
+  window = await connect();
+  await waitFor("the library without a window", () => window.shows(allSounds));
+  if (hasVisibleWindow()) throw new Error("The app started with a window");
+  await openAgain();
+  console.log("ok: started by Windows, the app has no window until it is opened");
+
+  // The look through all folders after the start can find the first new sound. The second one only
+  // appears this soon if Windows reported it: without reports, the next look is 3 minutes later.
+  for (const count of [1, 2]) {
+    writeSound(path.join(soundFolder, `New Sound ${count}.wav`), 2 + count);
+    const copied = Date.now();
+    await waitFor(`new sound ${count} to appear by itself`, () =>
+      window.shows(`${sounds.length + count} sounds`),
+    );
+    console.log(`New sound ${count} appeared after ${Math.round((Date.now() - copied) / 1000)} seconds`);
+  }
+  await window.screenshot(path.join(screenshotFolder, "6-new-sounds.png"));
+  console.log("ok: new sounds in a library folder appear by themselves");
+  app.kill();
+  await waitFor("the backend to close", () => !backendIsRunning(), 15);
 } catch (error) {
   // Shows the reason on the job's page, not just in its log.
   console.log(`::error::${error.message.replaceAll("\n", "%0A")}`);

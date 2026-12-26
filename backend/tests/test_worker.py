@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 
 from app.analysis import worker
-from app.analysis.analyze import SAME_AUDIO_VERSION
 from app.analysis.audio import Audio
 from app.analysis.classify import Guess, Vectors
 from app.analysis.model_files import MODEL_ID
+from app.analysis.results import SAME_AUDIO_VERSION
 from app.db.analysis import Progress, read_progress
 from app.ingest.local_folder import run_import, start_import
 from tests.audio import write_tone

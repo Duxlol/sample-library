@@ -53,3 +53,9 @@ Set-Content "$backend/python313._pth" 'python313.zip', '.', 'packages'
 Push-Location backend
 uv run python -m tools.make_test_sounds "../$app/Test Sounds"
 Pop-Location
+
+# Python prepares each file the first time it loads it, which makes the first start after every
+# update slow. The packages that only the tagging loads are left out, to keep the download small.
+# Python would prepare the files again if it compared their dates, which change on the way.
+$onlyForTagging = '[\\/](librosa|llvmlite|numba|scipy|sklearn|tests?)[\\/]'
+& "$backend/python.exe" -m compileall -q --invalidation-mode unchecked-hash -x $onlyForTagging "$backend/app" "$backend/packages"

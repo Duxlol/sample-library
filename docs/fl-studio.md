@@ -11,6 +11,7 @@ Each build of the Windows app drags sounds out with real mouse input and compare
 | WAV, FLAC, MP3, OGG and AIFF | Original path lands |
 | Names with accents, Cyrillic and Japanese | Original path lands |
 | Path of 259 characters | Original path lands |
+| Two files from different folders in one drag | Both original paths land, in order |
 | Path over 259 characters | Not imported, and the import says why |
 | Esc during a drag, then a new drag | Cancelled, and the next one works |
 
@@ -20,4 +21,4 @@ The open report of rare Windows drags that never end (https://github.com/crabneb
 
 ## Tested in FL Studio 2026.2
 
-Task 0.1 dropped a WAV on the channel rack, the playlist and a sampler channel, and reopened a saved project. FLAC, MP3, long paths and names in other alphabets have not been tried yet. They are part of the test at the end of Phase 6.
+Task 0.1 dropped a WAV on the channel rack, the playlist and a sampler channel, and reopened a saved project. FLAC, MP3, long paths, names in other alphabets and several files in one drag have not been tried yet. They are part of the test at the end of Phase 6.

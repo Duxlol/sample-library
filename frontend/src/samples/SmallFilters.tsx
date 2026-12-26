@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Filters } from "./filters";
 
 interface Props {
@@ -20,7 +21,7 @@ const TYPES = [
 export function SmallFilters({ filters, onChange }: Props) {
   return (
     <div className="flex flex-wrap justify-between gap-1 text-sm">
-      <div role="group" aria-label="Sounds to look through" className="flex gap-1">
+      <Group title="Show">
         {PLACES.map(({ view, label }) => (
           <Toggle
             key={view}
@@ -31,8 +32,8 @@ export function SmallFilters({ filters, onChange }: Props) {
             }}
           />
         ))}
-      </div>
-      <div role="group" aria-label="One-shots or loops" className="flex gap-1">
+      </Group>
+      <Group title="Length">
         {TYPES.map(({ type, label }) => (
           <Toggle
             key={type}
@@ -43,7 +44,16 @@ export function SmallFilters({ filters, onChange }: Props) {
             }}
           />
         ))}
-      </div>
+      </Group>
+    </div>
+  );
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={title}>
+      <h2 className="mb-1 text-xs text-dim">{title}</h2>
+      <div className="flex gap-1">{children}</div>
     </div>
   );
 }

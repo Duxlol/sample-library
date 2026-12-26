@@ -6,8 +6,9 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.analysis.runner import AnalysisRunner, worker_command
-from app.api import analysis, collections, fl_studio, health, imports, samples
+from app.api import analysis, collections, fl_studio, health, imports, kits, samples
 from app.db.database import connect, migrate
+from app.ingest.folder_watch import FolderWatch
 from app.ingest.runner import ImportRunner
 from app.search.descriptions import DescriptionReader
 from app.search.similar import SoundVectors
@@ -24,12 +25,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     importer = ImportRunner(database_path(), on_end=analyzer.sounds_added)
     analyzer.sounds_added()
     importer.resume_interrupted()
+    watch = FolderWatch(database_path(), importer, on_new_sounds=analyzer.sounds_added)
+    watch.start()
     app.state.analysis_runner = analyzer
     app.state.import_runner = importer
     app.state.sound_vectors = SoundVectors()
     app.state.description_reader = DescriptionReader(model_dir())
     yield
-    # The import goes first, because its end would start the analysis again.
+    # These go first, because their end would start the analysis again.
+    watch.close()
     importer.close()
     analyzer.close()
 
@@ -48,5 +52,6 @@ app.include_router(health.router, prefix="/api")
 app.include_router(samples.router, prefix="/api")
 app.include_router(imports.router, prefix="/api")
 app.include_router(collections.router, prefix="/api")
+app.include_router(kits.router, prefix="/api")
 app.include_router(analysis.router, prefix="/api")
 app.include_router(fl_studio.router, prefix="/api")

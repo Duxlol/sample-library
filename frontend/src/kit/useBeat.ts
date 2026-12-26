@@ -1,0 +1,47 @@
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
+import { errorMessage } from "../api/client";
+import { usePlayback } from "../samples/usePlayback";
+import { useWhenHidden } from "../useWhenHidden";
+import { BeatPlayer } from "./BeatPlayer";
+import type { FilledPiece } from "./slots";
+
+/** Plays a kit as a beat, which goes on while pieces or the tempo change. */
+export function useBeat(pieces: FilledPiece[], bpm: number) {
+  // Null while nothing plays.
+  const [player, setPlayer] = useState<BeatPlayer | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [{ volume }] = usePlayback();
+
+  const start = () => {
+    setError(null);
+    setPlayer(new BeatPlayer());
+  };
+  const stop = useCallback(() => {
+    setPlayer(null);
+  }, []);
+  useWhenHidden(stop);
+
+  useEffect(
+    () => () => {
+      player?.close();
+    },
+    [player],
+  );
+
+  useEffect(() => {
+    player?.setVolume(volume);
+  }, [player, volume]);
+
+  const play = useEffectEvent((current: BeatPlayer) => {
+    current.play(pieces, bpm).catch((reason: unknown) => {
+      setError(`The kit could not be played: ${errorMessage(reason)}`);
+      setPlayer(null);
+    });
+  });
+  const ids = pieces.map(({ sample }) => sample.id).join();
+  useEffect(() => {
+    if (player) play(player);
+  }, [player, ids, bpm]);
+
+  return { playing: player !== null, start, stop, error };
+}

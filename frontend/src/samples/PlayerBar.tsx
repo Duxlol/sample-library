@@ -2,6 +2,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { type Credit, fetchCredits, type Sample } from "../api/client";
 import { ClickableWaveform } from "./ClickableWaveform";
+import { goesInKit } from "../kit/slots";
 import { kindColor } from "./kinds";
 import { PlayButton } from "./PlayButton";
 import { formatDuration } from "./timeScale";
@@ -15,6 +16,7 @@ interface Props {
   onFindSimilar: () => void;
   onEdit: () => void;
   onCollect: () => void;
+  onMakeKit: () => void;
   /** The user says that the unsure kind is right. */
   onConfirmKind: () => void;
 }
@@ -37,6 +39,7 @@ export function PlayerBar({
   onFindSimilar,
   onEdit,
   onCollect,
+  onMakeKit,
   onConfirmKind,
 }: Props) {
   const license = useLicense(sample.id);
@@ -76,10 +79,15 @@ export function PlayerBar({
           <button onClick={onCollect} className={ACTION}>
             Collect
           </button>
+          {goesInKit(sample) && (
+            <button onClick={onMakeKit} className={`${ACTION} max-[800px]:hidden`}>
+              Make a kit
+            </button>
+          )}
         </div>
         {player.failed && <p className="text-red-400">This sound could not be played.</p>}
       </div>
-      <div className="relative h-14 min-w-0 flex-1 max-[900px]:hidden">
+      <div className="relative h-14 min-w-0 flex-1 max-[990px]:hidden">
         <ClickableWaveform
           sampleId={sample.id}
           color={color}
@@ -99,7 +107,8 @@ export function PlayerBar({
           className="flex h-14 shrink-0 cursor-grab items-center rounded-xl px-5 font-bold text-window"
           style={{ backgroundColor: color }}
         >
-          Drag into FL Studio
+          {/* In the usual window, the buttons need the room of the last words. */}
+          Drag<span className="max-[1120px]:hidden">&nbsp;into your project</span>
         </div>
       )}
     </footer>

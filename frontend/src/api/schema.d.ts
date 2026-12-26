@@ -376,6 +376,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/kits/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Make Kit
+         * @description Pick sounds that go together, differently each time. Nothing is saved.
+         */
+        get: operations["make_kit_api_kits_new_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/analysis": {
         parameters: {
             query?: never;
@@ -663,6 +683,20 @@ export interface components {
         ImportRequest: {
             /** Folder */
             folder: string;
+        };
+        /** Kit */
+        Kit: {
+            /** Pieces */
+            pieces: components["schemas"]["KitPiece"][];
+        };
+        /** KitPiece */
+        KitPiece: {
+            /**
+             * Slot
+             * @enum {string}
+             */
+            slot: "Kick" | "Snare" | "Hi-Hat" | "Bass";
+            sample: components["schemas"]["Sample"] | null;
         };
         /** OptionCount */
         OptionCount: {
@@ -1705,6 +1739,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SavedCredits"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_kit_api_kits_new_get: {
+        parameters: {
+            query?: {
+                /** @description The ids of sounds that stay in the kit. */
+                keep?: number[];
+                /** @description The ids of sounds to use only if there is nothing else. */
+                skip?: number[];
+                /** @description Prefer a bass that goes with this key. */
+                project_key?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Kit"];
                 };
             };
             /** @description Validation Error */

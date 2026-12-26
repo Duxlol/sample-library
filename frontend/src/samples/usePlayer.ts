@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { audioUrl, type Sample } from "../api/client";
+import { useWhenHidden } from "../useWhenHidden";
 import { type Playback, usePlayback } from "./usePlayback";
 
 export interface Player {
@@ -18,7 +19,7 @@ const TARGET_LOUDNESS = -18;
 const UNKNOWN_LOUDNESS = -12;
 
 /** The volume, from 0 to 1, that makes loud sounds about as loud as the others. */
-function evenVolume(loudness: number | null): number {
+export function evenVolume(loudness: number | null): number {
   const tooLoud = (loudness ?? UNKNOWN_LOUDNESS) - TARGET_LOUDNESS;
   return Math.min(1, 10 ** (-tooLoud / 20));
 }
@@ -103,6 +104,8 @@ export function usePlayer(projectBpm: number | null): Player {
   }, [playback]);
 
   useEffect(() => stop, [stop]);
+
+  useWhenHidden(stop);
 
   return { play, stop, progress, playing, failed };
 }

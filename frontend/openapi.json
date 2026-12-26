@@ -2196,6 +2196,87 @@
         }
       }
     },
+    "/api/kits/new": {
+      "get": {
+        "summary": "Make Kit",
+        "description": "Pick sounds that go together, differently each time. Nothing is saved.",
+        "operationId": "make_kit_api_kits_new_get",
+        "parameters": [
+          {
+            "name": "keep",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "description": "The ids of sounds that stay in the kit.",
+              "default": [],
+              "title": "Keep"
+            },
+            "description": "The ids of sounds that stay in the kit."
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 500,
+              "description": "The ids of sounds to use only if there is nothing else.",
+              "default": [],
+              "title": "Skip"
+            },
+            "description": "The ids of sounds to use only if there is nothing else."
+          },
+          {
+            "name": "project_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(C|C#|D|D#|E|F|F#|G|G#|A|A#|B) (major|minor)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Prefer a bass that goes with this key.",
+              "title": "Project Key"
+            },
+            "description": "Prefer a bass that goes with this key."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Kit"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/analysis": {
       "get": {
         "summary": "Read Status",
@@ -2871,6 +2952,52 @@
           "folder"
         ],
         "title": "ImportRequest"
+      },
+      "Kit": {
+        "properties": {
+          "pieces": {
+            "items": {
+              "$ref": "#/components/schemas/KitPiece"
+            },
+            "type": "array",
+            "title": "Pieces"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pieces"
+        ],
+        "title": "Kit"
+      },
+      "KitPiece": {
+        "properties": {
+          "slot": {
+            "type": "string",
+            "enum": [
+              "Kick",
+              "Snare",
+              "Hi-Hat",
+              "Bass"
+            ],
+            "title": "Slot"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sample"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "slot",
+          "sample"
+        ],
+        "title": "KitPiece"
       },
       "OptionCount": {
         "properties": {

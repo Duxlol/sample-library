@@ -3,9 +3,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from app.analysis.analyze import Analysis, analyze_sound
+from app.analysis.analyze import analyze_sound
 from app.analysis.audio import Audio
 from app.analysis.classify import Guess, Vectors
+from app.analysis.results import Analysis
 from tests.audio import write_tone
 
 VECTOR = np.ones(512, dtype=np.float32)

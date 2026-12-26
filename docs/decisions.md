@@ -154,3 +154,9 @@ Version 0.1.0 was published as Sample Library. Windows takes a new name for anot
 ## 2026-12-25: The logo is the original one in the app's colors
 
 The owner compared it with several new drawings. `frontend/public/logo.svg` is the drawing, and `icons/icon.ico` has the same picture in the sizes that Windows uses. The original icon is kept as `docs/logo/original.ico`.
+
+## 2026-12-25: No rewrite in another language to start faster
+
+The owner asked whether Python makes the start slow. Most of the time went to loading packages that only the tagging needs, and version 0.3.0 stops doing that at the start. On a Linux test machine, Python then needs about half a second before it can answer, which is the most a rewrite could save there.
+
+It would mean building about 3,900 lines again, plus 3,500 lines of tests. The tagging depends most on Python, because of `librosa`, and replacing that could change tags. The other parts could move to Rust one at a time, if measurements on a real PC ever ask for it.

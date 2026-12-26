@@ -9,6 +9,7 @@ import numpy as np
 from app.analysis.classify import Vectors
 from app.analysis.model_files import MODEL_ID
 from app.search.filters import SOUNDS, Filters, matching
+from app.search.idle import IdleTimer
 
 VECTOR_LENGTH = 512
 
@@ -21,13 +22,15 @@ class Ranking(NamedTuple):
 
 
 class SoundVectors:
-    """Every sound's vector, kept in memory. For 80,000 sounds that takes about 160 MB."""
+    """Every sound's vector, kept in memory while it is used.
+
+    For 80,000 sounds that takes about 160 MB.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._version: tuple[int, int] | None = None
-        self._ids = np.empty(0, dtype=np.int64)
-        self._vectors: Vectors = np.empty((0, VECTOR_LENGTH), dtype=np.float32)
+        self._idle = IdleTimer(self._free)
+        self._free()
 
     def vector_of(self, connection: sqlite3.Connection, sample_id: int) -> Vectors | None:
         ids, vectors = self._current(connection)
@@ -52,6 +55,12 @@ class SoundVectors:
         order = np.argsort(-closeness, kind="stable")
         return Ranking(ids[can_rank][order].tolist(), len(wanted) - int(can_rank.sum()))
 
+    def _free(self) -> None:
+        with self._lock:
+            self._version: tuple[int, int] | None = None
+            self._ids = np.empty(0, dtype=np.int64)
+            self._vectors: Vectors = np.empty((0, VECTOR_LENGTH), dtype=np.float32)
+
     def _current(self, connection: sqlite3.Connection) -> tuple[np.ndarray, Vectors]:
         """Load the vectors again if any were added, replaced or deleted."""
         with self._lock:
@@ -66,10 +75,15 @@ class SoundVectors:
                     "SELECT sample_id, vector FROM embeddings WHERE model_id = ?"
                     " ORDER BY sample_id",
                     (MODEL_ID,),
-                ).fetchall()
-                self._ids = np.array([row["sample_id"] for row in rows], dtype=np.int64)
-                self._vectors = np.frombuffer(
-                    b"".join(row["vector"] for row in rows), dtype="<f4"
-                ).reshape(-1, VECTOR_LENGTH)
+                )
+                ids: list[int] = []
+                # Row by row, because all rows at once would take the memory twice.
+                vectors = bytearray()
+                for row in rows:
+                    ids.append(row["sample_id"])
+                    vectors += row["vector"]
+                self._ids = np.array(ids, dtype=np.int64)
+                self._vectors = np.frombuffer(vectors, dtype="<f4").reshape(-1, VECTOR_LENGTH)
                 self._version = version
+            self._idle.restart()
             return self._ids, self._vectors

@@ -116,14 +116,15 @@ interface TempoProps {
   label: string;
   value: string;
   onType: (value: string) => void;
+  placeholder?: string;
 }
 
-export function Tempo({ label, value, onType }: TempoProps) {
+export function Tempo({ label, value, onType, placeholder = "any" }: TempoProps) {
   return (
     <input
       aria-label={label}
       inputMode="decimal"
-      placeholder="any"
+      placeholder={placeholder}
       value={value}
       onChange={(event) => {
         onType(event.target.value);

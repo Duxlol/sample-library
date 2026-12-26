@@ -1,12 +1,13 @@
 import { type ReactNode, useState } from "react";
 import { AppName } from "./AppName";
 import { FolderChooser } from "./imports/FolderChooser";
+import { MovingLogo } from "./MovingLogo";
 import { UpdateNotice } from "./UpdateNotice";
 
 function Screen({ children }: { children: ReactNode }) {
   return (
     <div className="flex h-screen">
-      <aside className="w-56 shrink-0 bg-sidebar px-2.5">
+      <aside className="w-60 shrink-0 bg-sidebar px-2.5">
         <AppName />
       </aside>
       <main className="flex min-w-0 flex-1 flex-col items-start justify-center gap-4 px-14">
@@ -22,11 +23,13 @@ const MAIN_BUTTON = "h-12 rounded-xl bg-ink px-6 font-bold text-window disabled:
 
 export function Opening() {
   return (
-    <Screen>
-      <p role="status" className="text-xl text-soft">
+    <main className="flex h-screen flex-col items-center justify-center">
+      <MovingLogo />
+      <h1 className="mt-7 text-6xl font-bold tracking-tight">Klank</h1>
+      <p role="status" className="mt-5 text-lg text-dim">
         Opening your library…
       </p>
-    </Screen>
+    </main>
   );
 }
 
