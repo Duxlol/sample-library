@@ -30,3 +30,25 @@ export function Setting({ title, detail, children }: SettingProps) {
     </div>
   );
 }
+
+interface SwitchProps {
+  label: string;
+  on: boolean;
+  onChange: (on: boolean) => void;
+}
+
+export function Switch({ label, on, onChange }: SwitchProps) {
+  return (
+    <button
+      role="switch"
+      aria-label={label}
+      aria-checked={on}
+      onClick={() => {
+        onChange(!on);
+      }}
+      className={`flex h-6 w-11 rounded-full p-1 ${on ? "justify-end bg-ink" : "bg-raised"}`}
+    >
+      <span className={`size-4 rounded-full ${on ? "bg-window" : "bg-dim"}`} />
+    </button>
+  );
+}

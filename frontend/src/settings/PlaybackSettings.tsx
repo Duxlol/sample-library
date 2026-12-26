@@ -1,5 +1,5 @@
 import { usePlayback } from "../samples/usePlayback";
-import { Setting } from "./Setting";
+import { Setting, Switch } from "./Setting";
 
 export function PlaybackSettings() {
   const [{ volume, repeatLoops }, change] = usePlayback();
@@ -19,17 +19,13 @@ export function PlaybackSettings() {
         />
       </Setting>
       <Setting title="Repeat loops" detail="A loop plays on until you stop it.">
-        <button
-          role="switch"
-          aria-label="Repeat loops"
-          aria-checked={repeatLoops}
-          onClick={() => {
-            change({ repeatLoops: !repeatLoops });
+        <Switch
+          label="Repeat loops"
+          on={repeatLoops}
+          onChange={(on) => {
+            change({ repeatLoops: on });
           }}
-          className={`flex h-6 w-11 rounded-full p-1 ${repeatLoops ? "justify-end bg-ink" : "bg-raised"}`}
-        >
-          <span className={`size-4 rounded-full ${repeatLoops ? "bg-window" : "bg-dim"}`} />
-        </button>
+        />
       </Setting>
     </>
   );

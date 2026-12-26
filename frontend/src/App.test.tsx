@@ -1,6 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { AnalysisStatus, Collection, FilterCounts, Import, Sample } from "./api/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type {
+  AnalysisStatus,
+  Collection,
+  FilterCounts,
+  Import,
+  Sample,
+  SharedLibraryStatus,
+} from "./api/client";
 import { App } from "./App";
 import { SmallWindow } from "./SmallWindow";
 
@@ -41,6 +48,7 @@ let flFolder: string | null;
 let used: number[];
 let imports: Import[];
 let analysis: AnalysisStatus;
+let shared: SharedLibraryStatus;
 let counts: FilterCounts;
 let play: () => Promise<void>;
 let lastPlayer: HTMLMediaElement;
@@ -51,6 +59,7 @@ function sample(id: number, filename: string, changes: Partial<Sample> = {}): Sa
     id,
     filename,
     filepath,
+    is_online: false,
     duration_ms: 500,
     is_missing: false,
     analysis_status: "analyzed",
@@ -234,6 +243,25 @@ function respond(url: URL, init?: RequestInit): Response {
     return Response.json(imports[0]);
   }
   if (path === "/api/imports") return Response.json(imports);
+  if (path === "/api/shared-library/makers") {
+    return Response.json([
+      { author: "Ann", license_id: "CC-BY-4.0", license_url: null, sounds: 1200 },
+      { author: null, license_id: null, license_url: null, sounds: 1 },
+    ]);
+  }
+  if (path.endsWith("/report")) return new Response(null, { status: 204 });
+  if (path === "/api/shared-library") {
+    if (init?.method === "PUT") shared = { ...shared, state: "adding", done: 2000, total: 80000 };
+    if (init?.method === "DELETE") shared = { ...shared, state: "off", sounds: 0 };
+    return Response.json(shared);
+  }
+  if (path.endsWith("/original")) {
+    const index = samples.findIndex((item) => path.includes(`/${String(item.id)}/`));
+    const filepath = "C:\\Music\\Klank\\online.wav";
+    samples[index] = { ...samples[index], filepath, is_online: false } as Sample;
+    return Response.json(samples[index]);
+  }
+  if (path.endsWith("/audio")) return new Response(new Uint8Array(1));
   if (path === "/api/analysis/pause") analysis = { ...analysis, state: "paused" };
   if (path === "/api/analysis/resume") analysis = { ...analysis, state: "running", error: null };
   if (path.startsWith("/api/analysis")) return Response.json(analysis);
@@ -247,10 +275,13 @@ beforeEach(() => {
   imports = [folder({})];
   collections = [];
   collected = [];
+  shared = { state: "off", done: 0, total: 0, error: null, sounds: 0 };
   flFolder = null;
   used = [];
   analysis = {
     state: "idle",
+    has_tagger: true,
+    tagger_size: 739_000_000,
     error: null,
     waiting: 0,
     analyzed: 0,
@@ -288,6 +319,12 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+/** Presses the mouse on a row and moves it. */
+function dragOut(row: Element) {
+  fireEvent.pointerDown(row, { button: 0 });
+  fireEvent.pointerMove(document.body, { buttons: 1, clientX: 30 });
+}
 
 function press(key: string, target: Element = document.body) {
   fireEvent.keyDown(target, { key });
@@ -657,8 +694,7 @@ test("dragging a sound in the desktop app drags its original file", async () => 
   if (!row) throw new Error("The sound has no row");
 
   invoke.mockResolvedValueOnce(undefined);
-  const browserDragContinued = fireEvent.dragStart(row);
-  expect(browserDragContinued).toBe(false);
+  dragOut(row);
   expect(invoke.mock.lastCall?.[0]).toBe("plugin:drag|start_drag");
   expect(invoke.mock.lastCall?.[1].item).toEqual(["D:\\Pack\\kick.wav"]);
 
@@ -666,13 +702,13 @@ test("dragging a sound in the desktop app drags its original file", async () => 
   expect(remembered()).toEqual(["/api/samples/1/drags"]);
 
   invoke.mockResolvedValueOnce(undefined);
-  fireEvent.dragStart(row);
+  dragOut(row);
   endDrag("Cancel");
   expect(remembered()).toHaveLength(1);
 
   // Letting go over this window is not a request to import the sound, and does not use it.
   invoke.mockResolvedValueOnce(undefined);
-  fireEvent.dragStart(row);
+  dragOut(row);
   act(() => {
     dropOnWindow({ payload: { type: "enter", paths: ["D:\\Pack\\kick.wav"] } });
   });
@@ -684,11 +720,34 @@ test("dragging a sound in the desktop app drags its original file", async () => 
   expect(remembered()).toHaveLength(1);
 
   invoke.mockRejectedValueOnce("no such file");
-  fireEvent.dragStart(row);
+  dragOut(row);
   expect(await screen.findByText("The sound could not be dragged: no such file")).toBeTruthy();
 
-  const missing = screen.getByText("gone.wav").closest("[role=option]");
-  expect(missing?.getAttribute("draggable")).toBe("false");
+  invoke.mockClear();
+  dragOut(screen.getByText("gone.wav"));
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+test("a drag takes the pressed sound, even when something else is under the mouse by then", async () => {
+  vi.stubGlobal("isTauri", true);
+  const invoke = vi.fn<(command: string, args: { item: string[] }) => Promise<unknown>>();
+  invoke.mockResolvedValue(HOTKEY);
+  vi.stubGlobal("__TAURI_INTERNALS__", { invoke, transformCallback: () => 1 });
+  render(<App />);
+  const row = await screen.findByText("snare.wav");
+  invoke.mockClear();
+
+  // A click whose release was missed, and a hand that shakes a little.
+  fireEvent.pointerDown(row, { button: 0, clientX: 50, clientY: 600 });
+  fireEvent.pointerMove(row, { buttons: 0, clientX: 90, clientY: 600 });
+  fireEvent.pointerDown(row, { button: 0, clientX: 50, clientY: 600 });
+  fireEvent.pointerMove(row, { buttons: 1, clientX: 52, clientY: 601 });
+  expect(invoke).not.toHaveBeenCalled();
+
+  fireEvent.pointerMove(document.body, { buttons: 1, clientX: 60, clientY: 601 });
+  fireEvent.pointerMove(document.body, { buttons: 1, clientX: 90, clientY: 601 });
+  expect(invoke).toHaveBeenCalledOnce();
+  expect(invoke.mock.lastCall?.[1].item).toEqual([expect.stringContaining("snare.wav")]);
 });
 
 test.each([
@@ -707,7 +766,7 @@ test.each([
   fireEvent.mouseDown(row);
   expect(played).toEqual(["/api/samples/1/audio"]);
   expect(pause).not.toHaveBeenCalled();
-  fireEvent.dragStart(row);
+  dragOut(row);
   expect(pause).toHaveBeenCalledOnce();
 });
 
@@ -1021,7 +1080,7 @@ test("shows the model download, and why tagging stopped", async () => {
     download_size: 600_000_000,
   };
   render(<App />);
-  await screen.findByText("Downloading the AI model, only this once: 12 of 600 MB");
+  await screen.findByText("Downloading the tagger, only this once: 12 of 600 MB");
 
   analysis = { ...analysis, state: "failed", error: "No internet.", downloaded_bytes: null };
 
@@ -1039,6 +1098,102 @@ test.each(["idle", "paused"] as const)(
     expect(screen.queryByLabelText("Tagging")).toBeNull();
   },
 );
+
+describe("when the backend found sounds by itself", () => {
+  const numbered = (from: number, count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      sample(from + index, `sound ${String(from + index)}.wav`),
+    );
+  const nextPoll = () => act(() => vi.advanceTimersByTimeAsync(3000));
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    imports = [folder({})];
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("they appear in the list, and the selected sound stays selected", async () => {
+    render(<App />);
+    fireEvent.mouseDown(await screen.findByText("kick a.wav"));
+    samples = [...numbered(1000, 250), ...samples];
+    imports = [folder({ files_total: 260, files_added: 260 })];
+    await nextPoll();
+
+    expect(await screen.findByText("253 sounds")).toBeTruthy();
+    expect(screen.getByText("sound 1000.wav")).toBeTruthy();
+    const bar = within(screen.getByLabelText("Selected sound"));
+    expect(bar.getByText("kick a.wav")).toBeTruthy();
+    expect(played).toHaveLength(1);
+  });
+
+  test("the list stays where it was scrolled to", async () => {
+    samples = numbered(1000, 90);
+    render(<App />);
+    await screen.findByText("sound 1000.wav");
+    const list = screen.getByLabelText("Sounds");
+    list.scrollTop = 20 * 42 + 10;
+    fireEvent.scroll(list);
+    samples = [...numbered(1, 3), ...samples];
+    imports = [folder({ files_total: 13, files_added: 13 })];
+    await nextPoll();
+
+    expect(await screen.findByText("93 sounds")).toBeTruthy();
+    expect(list.scrollTop).toBe(23 * 42 + 10);
+  });
+
+  test("a selected sound that left the list is no longer selected", async () => {
+    render(<App />);
+    fireEvent.mouseDown(await screen.findByText("kick a.wav"));
+    samples = samples.filter(({ filename }) => filename !== "kick a.wav");
+    imports = [folder({ files_total: 9 })];
+    await nextPoll();
+
+    expect(await screen.findByText("2 sounds")).toBeTruthy();
+    expect(screen.queryByLabelText("Selected sound")).toBeNull();
+  });
+});
+
+test("the full window stops its sound when it is hidden", async () => {
+  vi.stubGlobal("isTauri", true);
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause");
+  render(<App />);
+  fireEvent.mouseDown(await screen.findByText("kick a.wav"));
+  windowEvents.get("hidden")?.();
+  expect(pause).toHaveBeenCalledTimes(1);
+});
+
+test("the settings say whether Klank keeps running and starts with Windows", async () => {
+  vi.stubGlobal("isTauri", true);
+  const calls: unknown[][] = [];
+  vi.stubGlobal("__TAURI_INTERNALS__", {
+    invoke: (command: string, args: unknown) => {
+      if (command === "keeps_running") return Promise.resolve(true);
+      if (command === "starts_with_windows") return Promise.resolve(false);
+      if (command.startsWith("set_")) calls.push([command, args]);
+      if (command === "set_start_with_windows") return Promise.reject(new Error("Not allowed."));
+      return Promise.resolve(HOTKEY);
+    },
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByText("Settings"));
+  const keep = await screen.findByRole("switch", { name: "Keep running when I close the window" });
+  const start = await screen.findByRole("switch", { name: "Start Klank with Windows" });
+  expect([keep.ariaChecked, start.ariaChecked]).toEqual(["true", "false"]);
+
+  fireEvent.click(keep);
+  await waitFor(() => {
+    expect(keep.ariaChecked).toBe("false");
+  });
+  fireEvent.click(start);
+  expect(await screen.findByText("Not allowed.")).toBeTruthy();
+  expect(start.ariaChecked).toBe("false");
+  expect(calls).toEqual([
+    ["set_keep_running", { keep: false }],
+    ["set_start_with_windows", { start: true }],
+  ]);
+});
 
 test("find similar lists the closest sounds, and goes back", async () => {
   render(<App />);
@@ -1183,11 +1338,11 @@ test("the error details can be copied, and trying again opens the library", asyn
   expect(await screen.findByText("kick a.wav")).toBeTruthy();
 });
 
-test("an empty library asks for the first folder", async () => {
+test("an empty library asks where the sounds come from", async () => {
   imports = [];
   render(<App />);
   expect(screen.getByText("Opening your library…")).toBeTruthy();
-  expect(await screen.findByText("Add your first folder of sounds")).toBeTruthy();
+  expect(await screen.findByText("Where should your sounds come from?")).toBeTruthy();
 
   const path = screen.getByLabelText("Folder to import");
   fireEvent.change(path, { target: { value: "D:\\Nowhere" } });
@@ -1313,8 +1468,8 @@ test("a collection can be copied to the FL Studio folder and shown in File Explo
   render(<App />);
   await screen.findByText("kick a.wav");
   fireEvent.click(screen.getByRole("button", { name: "Collections" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Copy to FL Studio folder" }));
-  const panel = within(screen.getByRole("region", { name: "Copy to FL Studio folder" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Copy to a folder" }));
+  const panel = within(screen.getByRole("region", { name: "Copy to a folder" }));
   expect(await panel.findByText("C:\\Docs\\Klank")).toBeTruthy();
 
   openFolderWindow.mockResolvedValueOnce("D:\\Locked");
@@ -1458,8 +1613,8 @@ test("the folder for copied collections is chosen in the settings and used for c
 
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   fireEvent.click(await screen.findByRole("button", { name: "Collections" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Copy to FL Studio folder" }));
-  const panel = within(screen.getByRole("region", { name: "Copy to FL Studio folder" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Copy to a folder" }));
+  const panel = within(screen.getByRole("region", { name: "Copy to a folder" }));
   expect(await panel.findByText("D:\\Chosen")).toBeTruthy();
 });
 
@@ -1615,7 +1770,7 @@ test("the small window finds, plays and drags sounds", async () => {
   press("ArrowDown", screen.getByLabelText("Search"));
   expect(speedOfLastSound()).toBeCloseTo(1.1);
   const bar = within(screen.getByRole("contentinfo", { name: "Selected sound" }));
-  expect(bar.getByText("Previewing at 110 BPM")).toBeTruthy();
+  expect(bar.getByText("At 110 BPM")).toBeTruthy();
   fireEvent.dragStart(bar.getByText("Drag"));
   expect(invoke.mock.lastCall?.[0]).toBe("plugin:drag|start_drag");
   expect(invoke.mock.lastCall?.[1].item).toEqual(["D:\\Pack\\loop.wav"]);
@@ -1664,6 +1819,7 @@ test("the small window can show favorites, recently used sounds, one-shots or lo
     fireEvent.click(screen.getByRole("button", { name }));
   };
 
+  pick("Filters");
   pick("Favorites");
   expect(await screen.findByText("2 sounds")).toBeTruthy();
   pick("Loops");
@@ -1677,6 +1833,27 @@ test("the small window can show favorites, recently used sounds, one-shots or lo
 
   pick("All");
   expect(await screen.findByText("3 sounds")).toBeTruthy();
+});
+
+test("the small window finds similar sounds, and goes back", async () => {
+  render(<SmallWindow />);
+  fireEvent.mouseDown(await screen.findByText("kick a.wav"));
+  fireEvent.click(screen.getByText("Find similar"));
+
+  expect(await screen.findByText(/^2 sounds, the closest first/)).toBeTruthy();
+  expect(screen.getByText("Sounds like").textContent).toBe("Sounds like kick a.wav");
+
+  fireEvent.click(screen.getByText("Back to the list"));
+  expect(await screen.findByText("3 sounds")).toBeTruthy();
+});
+
+test("the small window's list stays when a sound cannot be compared yet", async () => {
+  render(<SmallWindow />);
+  fireEvent.mouseDown(await screen.findByText("snare.wav"));
+  fireEvent.click(screen.getByText("Find similar"));
+
+  expect(await screen.findByText(/This sound has not been analyzed yet/)).toBeTruthy();
+  expect(screen.getByText("kick a.wav")).toBeTruthy();
 });
 
 test("the small window looks for new sounds each time it is shown", async () => {
@@ -1693,6 +1870,7 @@ test("the small window looks for new sounds each time it is shown", async () => 
 });
 
 test("the small window stops its sound with Esc and when it is hidden", async () => {
+  vi.stubGlobal("isTauri", true);
   const pause = vi.spyOn(HTMLMediaElement.prototype, "pause");
   render(<SmallWindow />);
   await screen.findByText("snare.wav");
@@ -1703,6 +1881,47 @@ test("the small window stops its sound with Esc and when it is hidden", async ()
   press(" ");
   windowEvents.get("hidden")?.();
   expect(pause).toHaveBeenCalledTimes(2);
+});
+
+test("a wrong kind can be corrected in the small window", async () => {
+  samples = [
+    sample(1, "a.wav", { category: "Bass", sub_category: "808/Sub", category_unsure: true }),
+    sample(2, "b.wav"),
+  ];
+  render(<SmallWindow />);
+  const row = await screen.findByRole("option", { name: /a\.wav/ });
+  fireEvent.mouseDown(row);
+  const change = screen.getByRole("button", { name: "Kind: 808/Sub. Change it" });
+  fireEvent.click(change);
+  const menu = within(screen.getByRole("region", { name: "Pick the right kind" }));
+  expect(menu.getByRole("button", { pressed: true }).textContent).toBe("808/Sub");
+  fireEvent.click(menu.getByText("Kick"));
+
+  expect(await within(row).findByText("Kick")).toBeTruthy();
+  expect(corrections).toEqual([{ category: "Drums", sub_category: "Kick" }]);
+  expect(screen.queryByRole("region", { name: "Pick the right kind" })).toBeNull();
+
+  fireEvent.mouseDown(screen.getByRole("option", { name: /b\.wav/ }));
+  fireEvent.click(screen.getByText("Set kind"));
+  fireEvent.click(screen.getByText("Guitar"));
+  await waitFor(() => {
+    expect(corrections.at(-1)).toEqual({ category: "Guitar", sub_category: null });
+  });
+});
+
+test("the menu of kinds in the small window closes without saving", async () => {
+  render(<SmallWindow />);
+  fireEvent.mouseDown(await screen.findByText("kick a.wav"));
+  const menu = () => screen.queryByRole("region", { name: "Pick the right kind" });
+  fireEvent.click(screen.getByRole("button", { name: /Change it/ }));
+  expect(menu()).toBeTruthy();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(menu()).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: /Change it/ }));
+  fireEvent.mouseDown(screen.getByText("snare.wav"));
+  expect(menu()).toBeNull();
+  expect(corrections).toEqual([]);
 });
 
 test("the small window shows each sound's kind, and marks an unsure one", async () => {
@@ -1730,5 +1949,168 @@ test("the project is shared between the two windows", async () => {
   act(() => {
     window.dispatchEvent(new StorageEvent("storage"));
   });
+  expect(screen.getByRole("button", { name: "Remove 128 BPM" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
   expect(screen.getByLabelText<HTMLInputElement>("Project BPM").value).toBe("128");
+});
+
+test("the small window's folded filters are shown as labels that take them away", async () => {
+  samples = [
+    sample(1, "kick.wav", { sample_type: "one_shot", is_favorite: true }),
+    sample(2, "break.wav", { sample_type: "loop", is_favorite: true }),
+    sample(3, "snare.wav", { sample_type: "one_shot" }),
+  ];
+  localStorage.setItem("project key", "A minor");
+  render(<SmallWindow />);
+  await screen.findByText("3 sounds");
+  const click = (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name }));
+  };
+  const labels = () =>
+    within(screen.getByRole("group", { name: "Filters in use" }))
+      .getAllByRole("button")
+      .map((label) => label.getAttribute("aria-label"));
+  expect(labels()).toEqual(["Remove A minor"]);
+
+  click("Filters");
+  click("Favorites");
+  click("Loops");
+  click("Fits my project");
+  expect(screen.queryByRole("group", { name: "Filters in use" })).toBeNull();
+  click("Filters");
+  expect(screen.queryByLabelText("Project BPM")).toBeNull();
+  expect(labels()).toEqual([
+    "Remove Favorites",
+    "Remove Loops",
+    "Remove A minor",
+    "Remove Fits my project",
+  ]);
+  expect(await screen.findByText("1 sound")).toBeTruthy();
+
+  click("Remove Loops");
+  expect(await screen.findByText("2 sounds")).toBeTruthy();
+  click("Remove Favorites");
+  expect(await screen.findByText("3 sounds")).toBeTruthy();
+  // Without a project, there is nothing that sounds could fit.
+  click("Remove A minor");
+  expect(screen.queryByRole("group", { name: "Filters in use" })).toBeNull();
+});
+
+test("the shared library can be used without a folder", async () => {
+  imports = [];
+  samples = [];
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Use Klank’s free library" }));
+  expect(
+    await screen.findByText("Adding Klank’s free library: 2,000 of 80,000 sounds"),
+  ).toBeTruthy();
+
+  samples = [sample(1, "online.wav", { filepath: null, is_online: true })];
+  shared = { state: "on", done: 0, total: 0, error: null, sounds: 1 };
+  await screen.findByText("online.wav");
+  expect(screen.queryByText(/Adding Klank/)).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "On my PC" }));
+  await waitFor(() => {
+    expect(requests.some((path) => path.includes("on_this_computer=true"))).toBe(true);
+  });
+});
+
+test("the shared library can be turned off, and tried again after a problem", async () => {
+  shared = { state: "failed", done: 0, total: 0, error: "Are you online?", sounds: 0 };
+  render(<App />);
+  await screen.findByText("kick a.wav");
+  openSettings();
+  const settings = within(screen.getByRole("region", { name: "Klank’s library" }));
+  expect(settings.getByRole("alert").textContent).toBe("Are you online?");
+
+  shared = { ...shared, error: null };
+  fireEvent.click(settings.getByRole("button", { name: "Try again" }));
+  const toggle = await settings.findByRole("switch", { name: "Use Klank’s free library" });
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(toggle);
+  await waitFor(() => {
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+test("the previews next to the selected sound are loaded ahead", async () => {
+  samples = [1, 2, 3, 4].map((id) => sample(id, `${String(id)}.wav`, { is_online: id !== 2 }));
+  render(<App />);
+  await screen.findByText("4 sounds");
+  press("ArrowDown");
+  press("ArrowDown");
+  press("ArrowDown");
+  await waitFor(() => {
+    expect(requests).toContain("/api/samples/4/audio");
+  });
+  // This one is on the computer already.
+  expect(requests).not.toContain("/api/samples/2/audio");
+});
+
+test("an online sound is downloaded when it is dragged", async () => {
+  const invoke = vi.fn<(command: string, options?: { item: string[] }) => Promise<unknown>>(
+    (command) => Promise.resolve(command === "plugin:drag|start_drag" ? undefined : HOTKEY),
+  );
+  vi.stubGlobal("isTauri", true);
+  vi.stubGlobal("__TAURI_INTERNALS__", { invoke, transformCallback: () => 1 });
+  const drags = () => invoke.mock.calls.filter(([command]) => command.includes("start_drag"));
+  samples = [1, 2].map((id) =>
+    sample(id, `${String(id)}.wav`, { filepath: null, is_online: true }),
+  );
+  render(<App />);
+
+  dragOut(await screen.findByText("1.wav"));
+  expect(screen.getByText("Downloading 1.wav…")).toBeTruthy();
+  await waitFor(() => {
+    expect(drags().map(([, options]) => options?.item)).toEqual([["C:\\Music\\Klank\\online.wav"]]);
+  });
+
+  // Windows would drop it wherever the mouse is, once the button is up.
+  dragOut(screen.getByText("2.wav"));
+  fireEvent.mouseUp(document.body);
+  await screen.findByText("2.wav is ready. Drag it again.");
+  expect(drags()).toHaveLength(1);
+  dragOut(screen.getByText("2.wav"));
+  await waitFor(() => {
+    expect(drags()).toHaveLength(2);
+  });
+});
+
+test("the tagger is only downloaded when the user wants it", async () => {
+  analysis = { ...analysis, state: "needs_download", has_tagger: false, waiting: 1200 };
+  const view = render(<App />);
+  const bar = within(await screen.findByRole("region", { name: "Tagging" }));
+  expect(bar.getByText(/^1,200 sounds are only sorted by their names\..*739 MB/)).toBeTruthy();
+  fireEvent.click(bar.getByRole("button", { name: "Not now" }));
+  expect(screen.queryByRole("region", { name: "Tagging" })).toBeNull();
+  view.unmount();
+
+  render(<App />);
+  await screen.findByText("kick a.wav");
+  expect(screen.queryByRole("region", { name: "Tagging" })).toBeNull();
+  openSettings();
+  fireEvent.click(await screen.findByRole("button", { name: "Download 739 MB" }));
+  await waitFor(() => {
+    expect(requests).toContain("/api/analysis/resume");
+  });
+});
+
+test("the shared library says who made its sounds, and they can be reported", async () => {
+  shared = { state: "on", done: 0, total: 0, error: null, sounds: 2 };
+  samples = [sample(1, "mine.wav"), sample(2, "online.wav", { is_online: true })];
+  render(<App />);
+  fireEvent.mouseDown(await screen.findByText("mine.wav"));
+  const player = within(await screen.findByLabelText("Selected sound"));
+  expect(player.queryByRole("button", { name: "Report" })).toBeNull();
+  fireEvent.mouseDown(screen.getByText("online.wav"));
+  fireEvent.click(await screen.findByRole("button", { name: "Report" }));
+  await waitFor(() => {
+    expect(requests).toContain("/api/samples/2/report");
+  });
+
+  openSettings();
+  fireEvent.click(await screen.findByRole("button", { name: "Who made them" }));
+  const makers = within(screen.getByRole("dialog", { name: "Who made these sounds" }));
+  expect((await makers.findByText("Ann")).parentElement?.textContent).toBe("Ann1,200 · CC-BY-4.0");
+  expect(makers.getByText("Unknown").parentElement?.textContent).toBe("Unknown1 · License unknown");
 });

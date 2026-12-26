@@ -41,7 +41,7 @@ if key_number(Path(sys.argv[1]).read_text()) != key_number(public_key):
 END
 # The app reads this file to find its newest version. With the analysis version, it can say
 # beforehand that an update tags every sound again.
-analysis=$(sed -n 's/^ANALYSIS_VERSION = "\(.*\)"/\1/p' backend/app/analysis/analyze.py)
+analysis=$(sed -n 's/^ANALYSIS_VERSION = "\(.*\)"/\1/p' backend/app/analysis/results.py)
 jq -n --arg version "$version" --arg analysis "${analysis:?not found}" --rawfile signature "$files/$setup.sig" \
   --arg notes "$changes" \
   --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$setup" \
@@ -70,7 +70,7 @@ Windows does not know who made them, so your browser or Windows may warn about a
 $(cd "$files" && sha256sum -- *)
 \`\`\`
 
-The first time it tags sounds, the app downloads its AI model (620 MB). After that it works without the internet.
+Klank can also listen to sounds and find their kind, tempo and key. It asks before it downloads what that needs (740 MB, once).
 
 The code is under the MIT License. \`Licenses.txt\` in the app's folder has the licenses of the free software inside. The app also contains Microsoft's Visual C++ files, under [Microsoft's terms](https://learn.microsoft.com/visualstudio/releases/2026/redistribution).
 END

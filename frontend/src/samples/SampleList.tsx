@@ -1,10 +1,20 @@
+import { isTauri } from "@tauri-apps/api/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   type Collection,
   correctSample,
   errorMessage,
+  fetchOriginal,
   fetchSamples,
+  loadAhead,
   type OptionCount,
   recordDrag,
   type Sample,
@@ -12,7 +22,8 @@ import {
 } from "../api/client";
 import { CollectMenu } from "../collections/CollectMenu";
 import { MissingSound } from "../missing/MissingSound";
-import { dragFile } from "./dragFile";
+import { dragFile, watchMouseButton } from "./dragFile";
+import { KindMenu, type KindOfSample } from "./KindMenu";
 import { ListHeader } from "./ListHeader";
 import { PlayerBar } from "./PlayerBar";
 import { SampleRow } from "./SampleRow";
@@ -20,24 +31,28 @@ import { SmallPlayerBar } from "./SmallPlayerBar";
 import { SmallRow } from "./SmallRow";
 import { TagEditor } from "./TagEditor";
 import { usePlayer } from "./usePlayer";
+import { useRowDrag } from "./useRowDrag";
 import { useSamplePages } from "./useSamplePages";
 
 const ROW_HEIGHT = 42;
 const SMALL_ROW_HEIGHT = 54;
 // Enough rows that holding an arrow key does not outrun the loading.
 const LOAD_AHEAD = 50;
+// Holding an arrow key passes many sounds, which should not all be downloaded.
+const REST_MS = 150;
 
 interface Props {
   filters: string;
   /** Loops are played at this BPM. */
   projectBpm: number | null;
-  /** How many sounds have tags. The list loads its sounds again when this changes. */
-  analyzed: number;
+  /** The list loads its sounds again when this changes, and keeps its place. */
+  version: number | string;
   /** Shown when no sound passes the filters. */
   children: ReactNode;
   /** A sound may now count for other filters. */
   onChanged?: () => void;
-  /** Without this, the list is drawn for the small window, which can only play and drag. */
+  onFindSimilar: (sample: Sample) => void;
+  /** Without this, the list is drawn for the small window. */
   editing?: Editing;
 }
 
@@ -47,26 +62,61 @@ interface Editing {
   collections: Collection[];
   /** Loads the collections again. */
   onCollect: () => Promise<void>;
-  onFindSimilar: (sample: Sample) => void;
   /** A missing sound was removed from the library. */
   onRemoved: () => void;
 }
 
-export function SampleList({ filters, projectBpm, analyzed, children, onChanged, editing }: Props) {
-  const { total, notCompared, error, sampleAt, loadRange, replace } = useSamplePages(
-    filters,
-    analyzed,
-  );
+export function SampleList({
+  filters,
+  projectBpm,
+  version,
+  children,
+  onChanged,
+  onFindSimilar,
+  editing,
+}: Props) {
   const [selected, setSelected] = useState<number | null>(null);
+  // By how many rows the visible sounds moved. A new object for each time.
+  const [shift, setShift] = useState({ rows: 0 });
   const [problem, setProblem] = useState<string | null>(null);
+  /** About a drag of an online sound. */
+  const [notice, setNotice] = useState<string | null>(null);
   const [panel, setPanel] = useState<"tags" | "collect" | null>(null);
   const player = usePlayer(projectBpm);
   const scroller = useRef<HTMLDivElement>(null);
+  const rowHeight = editing ? ROW_HEIGHT : SMALL_ROW_HEIGHT;
+
+  /** At the top of the list, new sounds may push the others down. */
+  const firstVisible = () => {
+    const top = scroller.current?.scrollTop ?? 0;
+    return top > 0 ? Math.floor(top / rowHeight) : null;
+  };
+  const { total, notCompared, error, refreshes, sampleAt, loadRange, replace } = useSamplePages(
+    filters,
+    version,
+    {
+      keep: () => [firstVisible(), selected].filter((index) => index !== null),
+      onMoved: (moved) => {
+        const top = firstVisible();
+        const newTop = top === null ? null : moved.get(top);
+        if (top !== null && newTop != null) setShift({ rows: newTop - top });
+        // The user may have picked another sound in the meantime, which stays picked.
+        setSelected((current) => {
+          const index = current === null ? undefined : moved.get(current);
+          return index === undefined ? current : index;
+        });
+        if (selected !== null && moved.get(selected) === null) {
+          setPanel(null);
+          player.stop();
+        }
+      },
+    },
+  );
   // eslint-disable-next-line react-hooks/incompatible-library -- the app does not use React Compiler
   const virtualizer = useVirtualizer({
     count: total ?? 0,
     getScrollElement: () => scroller.current,
-    estimateSize: () => (editing ? ROW_HEIGHT : SMALL_ROW_HEIGHT),
+    estimateSize: () => rowHeight,
     overscan: 10,
   });
   const rows = virtualizer.getVirtualItems();
@@ -76,7 +126,12 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
   useEffect(() => {
     if (first === undefined || last === undefined || !total) return;
     loadRange(Math.max(first - LOAD_AHEAD, 0), Math.min(last + LOAD_AHEAD, total - 1));
-  }, [first, last, total, loadRange, analyzed]);
+  }, [first, last, total, loadRange, refreshes]);
+
+  // Before the browser draws, so the visible sounds do not jump.
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop += shift.rows * rowHeight;
+  }, [shift, rowHeight]);
 
   // The editor takes room from the list, which must not hide the sound being edited.
   const listHeight = virtualizer.scrollRect?.height;
@@ -84,20 +139,58 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
     if (panel === "tags" && selected !== null) virtualizer.scrollToIndex(selected);
   }, [panel, selected, listHeight, virtualizer]);
 
+  // The neighbors of the selected sound are likely to be played next.
+  const [before, after] = [-1, 1].map((step) => {
+    const neighbor = selected === null ? undefined : sampleAt(selected + step);
+    return neighbor?.is_online ? neighbor.id : null;
+  });
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      for (const id of [after, before]) {
+        // Playing the sound tries again, and says so if that fails too.
+        if (id != null) loadAhead(id).catch(() => undefined);
+      }
+    }, REST_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [before, after]);
+
   const select = (index: number, position = 0) => {
     const sample = sampleAt(index);
     // Still loading. The next key press tries again.
     if (!sample) return;
     if (index !== selected) setPanel(null);
+    setNotice(null);
     setSelected(index);
     virtualizer.scrollToIndex(index);
     if (sample.is_missing) player.stop();
     else player.play(sample, position);
   };
 
-  const drag = (index: number) => {
-    const sample = sampleAt(index);
-    if (!sample) return;
+  const dragOriginal = async (sample: Sample, onDropped: () => void) => {
+    if (!sample.is_online) {
+      await dragFile(sample, onDropped);
+      return;
+    }
+    setNotice(`Downloading ${sample.filename}…`);
+    const button = watchMouseButton();
+    try {
+      const downloaded = await fetchOriginal(sample.id);
+      replace(downloaded);
+      // Windows would drop the file at once if the button is up already.
+      if (button.isDown()) {
+        setNotice(null);
+        await dragFile(downloaded, onDropped);
+      } else {
+        setNotice(`${sample.filename} is ready. Drag it again.`);
+      }
+    } finally {
+      button.stop();
+    }
+  };
+
+  const drag = (sample: Sample) => {
     setProblem(null);
     // The press that starts a drag also plays the sound.
     player.stop();
@@ -106,17 +199,20 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
         setProblem(`The sound could not be added to recently used: ${errorMessage(reason)}`);
       });
     };
-    dragFile(sample, remember).catch((reason: unknown) => {
+    dragOriginal(sample, remember).catch((reason: unknown) => {
+      setNotice(null);
       setProblem(`The sound could not be dragged: ${errorMessage(reason)}`);
     });
   };
+
+  const press = useRowDrag(drag);
 
   const showCorrected = (sample: Sample) => {
     replace(sample);
     onChanged?.();
   };
 
-  const confirmKind = ({ id, category, sub_category }: Sample) => {
+  const saveKind = (id: number, { category, sub_category }: KindOfSample) => {
     setProblem(null);
     correctSample(id, { category, sub_category })
       .then(showCorrected)
@@ -139,7 +235,7 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
       });
   };
 
-  const findSimilar = (sample: Sample, onFindSimilar: Editing["onFindSimilar"]) => {
+  const findSimilar = (sample: Sample) => {
     setProblem(null);
     // Asked first, so that the list stays when this sound cannot be compared yet.
     fetchSamples(`similar=${String(sample.id)}`, 1, 0, new AbortController().signal)
@@ -191,7 +287,7 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
   return (
     <>
       <p role="status" className="px-5 py-3 text-sm text-soft">
-        {error ?? problem ?? summary(total, notCompared, filters)}
+        {error ?? problem ?? notice ?? summary(total, notCompared, filters)}
       </p>
       {total !== 0 && editing && <ListHeader />}
       <div
@@ -216,8 +312,9 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
                 onSelect={(position) => {
                   select(row.index, position);
                 }}
-                onDrag={() => {
-                  drag(row.index);
+                onPress={(event) => {
+                  const sample = sampleAt(row.index);
+                  if (sample && !sample.is_missing && isTauri()) press(sample, event);
                 }}
                 onFavorite={() => {
                   const sample = sampleAt(row.index);
@@ -229,14 +326,33 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
         </div>
       </div>
       {selectedSample && !editing && (
-        <SmallPlayerBar
-          sample={selectedSample}
-          projectBpm={projectBpm}
-          player={player}
-          onDrag={() => {
-            if (selected !== null) drag(selected);
-          }}
-        />
+        <div className="relative shrink-0">
+          {panel === "tags" && (
+            <KindMenu
+              sample={selectedSample}
+              onPick={(kind) => {
+                saveKind(selectedSample.id, kind);
+                setPanel(null);
+                scroller.current?.focus();
+              }}
+            />
+          )}
+          <SmallPlayerBar
+            sample={selectedSample}
+            projectBpm={projectBpm}
+            player={player}
+            onDrag={() => {
+              drag(selectedSample);
+            }}
+            onFindSimilar={() => {
+              findSimilar(selectedSample);
+            }}
+            pickingKind={panel === "tags"}
+            onPickKind={() => {
+              setPanel(panel === "tags" ? null : "tags");
+            }}
+          />
+        </div>
       )}
       {selectedSample && editing && panel === "tags" && (
         <TagEditor
@@ -273,10 +389,10 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
             projectBpm={projectBpm}
             player={player}
             onDrag={() => {
-              if (selected !== null) drag(selected);
+              drag(selectedSample);
             }}
             onFindSimilar={() => {
-              findSimilar(selectedSample, editing.onFindSimilar);
+              findSimilar(selectedSample);
             }}
             onEdit={() => {
               setPanel(panel === "tags" ? null : "tags");
@@ -285,7 +401,7 @@ export function SampleList({ filters, projectBpm, analyzed, children, onChanged,
               setPanel(panel === "collect" ? null : "collect");
             }}
             onConfirmKind={() => {
-              confirmKind(selectedSample);
+              saveKind(selectedSample.id, selectedSample);
             }}
           />
         </div>

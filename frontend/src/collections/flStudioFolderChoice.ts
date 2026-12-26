@@ -15,7 +15,7 @@ export async function findFlStudioFolder(): Promise<string> {
 
 /** Asks for another folder and remembers it. Gives null when the choice was cancelled. */
 export async function chooseFlStudioFolder(): Promise<string | null> {
-  const folder = await open({ directory: true, title: "Choose a folder for FL Studio" });
+  const folder = await open({ directory: true, title: "Choose a folder for your collections" });
   if (folder !== null) localStorage.setItem(CHOSEN, folder);
   return folder;
 }
